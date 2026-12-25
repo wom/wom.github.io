@@ -738,9 +738,33 @@
     const caption = document.getElementById("pup-caption");
     if (!toggle || !mainImg || !secondaryImg || !caption) return;
 
+    const KATAMARI_CLICKS = 10;
     let activePupIndex = 0;
+    let clickCount = 0;
+    let resetTimer = null;
+    let rumbleTimer = null;
 
     toggle.addEventListener("click", () => {
+      if (window.WomKatamari && window.WomKatamari.isActive()) return;
+
+      clearTimeout(resetTimer);
+      clickCount += 1;
+
+      if (clickCount >= KATAMARI_CLICKS && window.WomKatamari) {
+        clickCount = 0;
+        const current = PUPS[activePupIndex];
+        caption.textContent = current.name;
+        window.WomKatamari.start({
+          pup: current,
+          originEl: mainImg,
+          onStop: () => {
+            clickCount = 0;
+            caption.textContent = PUPS[activePupIndex].name;
+          },
+        });
+        return;
+      }
+
       activePupIndex = (activePupIndex + 1) % PUPS.length;
       const current = PUPS[activePupIndex];
       const other = PUPS[(activePupIndex + 1) % PUPS.length];
@@ -748,11 +772,29 @@
       mainImg.src = current.src;
       mainImg.alt = current.alt;
       secondaryImg.src = other.src;
-      caption.textContent = current.name;
       toggle.setAttribute(
         "aria-label",
         `Showing ${current.name}. Click to switch to ${other.name}.`
       );
+
+      if (clickCount >= 7) {
+        caption.textContent =
+          clickCount === 9 ? `${current.name} · hold on` : `${current.name} · ...`;
+        toggle.classList.remove("is-rumbling");
+        void toggle.offsetWidth;
+        toggle.classList.add("is-rumbling");
+        clearTimeout(rumbleTimer);
+        rumbleTimer = setTimeout(() => toggle.classList.remove("is-rumbling"), 260);
+      } else {
+        caption.textContent = current.name;
+      }
+
+      resetTimer = setTimeout(() => {
+        clickCount = 0;
+        if (!window.WomKatamari || !window.WomKatamari.isActive()) {
+          caption.textContent = PUPS[activePupIndex].name;
+        }
+      }, 6000);
     });
   }
 

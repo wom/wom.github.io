@@ -700,6 +700,162 @@ h2 {
   }
 }
 
+/* Katamari Easter egg */
+.katamari-eaten {
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
+.pup-toggle.is-rumbling .pup-main-img {
+  animation: pup-rumble 0.24s ease-in-out;
+}
+
+#katamari-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: hidden;
+  pointer-events: none;
+  contain: layout style;
+  z-index: 9990;
+}
+
+#katamari-ball {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  will-change: transform;
+}
+
+#katamari-clump {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  contain: layout style;
+  z-index: 1;
+  will-change: transform;
+}
+
+#katamari-core {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 168px;
+  height: 168px;
+  border-radius: 50%;
+  overflow: hidden;
+  z-index: 2;
+  border: 2px solid var(--surface);
+  box-shadow: 0 0 0 1px var(--border), 0 4px 12px rgba(0, 0, 0, 0.22);
+  will-change: transform;
+}
+
+#katamari-core img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.katamari-stuck {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: center center;
+  pointer-events: none;
+}
+
+#katamari-hud {
+  position: fixed;
+  left: 50%;
+  bottom: 1.25rem;
+  transform: translateX(-50%);
+  z-index: 9995;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.45rem 0.65rem 0.45rem 0.9rem;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  box-shadow: var(--shadow-hover);
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco,
+    Consolas, monospace;
+  font-size: 0.76rem;
+  white-space: nowrap;
+  max-width: calc(100vw - 1.5rem);
+}
+
+.katamari-hud-status {
+  font-weight: 600;
+}
+
+.katamari-hud-status.is-complete {
+  color: var(--accent-sage);
+}
+
+.katamari-hud-sep {
+  opacity: 0.45;
+}
+
+.katamari-hud-stat {
+  color: var(--ink-muted);
+}
+
+.katamari-hud-hint {
+  color: var(--ink-muted);
+  opacity: 0.8;
+  font-size: 0.7rem;
+  padding-left: 0.2rem;
+}
+
+.katamari-reset-btn {
+  margin-left: 0.25rem;
+  padding: 0.26rem 0.65rem;
+  background: var(--ink);
+  color: var(--bg);
+  border: 1px solid var(--ink);
+  border-radius: var(--radius-pill);
+  font-family: inherit;
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: opacity 0.14s ease;
+}
+
+.katamari-reset-btn:hover {
+  opacity: 0.86;
+}
+
+@media (max-width: 520px) {
+  .katamari-hud-hint {
+    display: none;
+  }
+}
+
+@keyframes pup-rumble {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  25% {
+    transform: rotate(-5deg) scale(1.03);
+  }
+  50% {
+    transform: rotate(5deg) scale(1.05);
+  }
+  75% {
+    transform: rotate(-3deg) scale(1.02);
+  }
+}
+
 /* Reduced motion */
 @media (prefers-reduced-motion: reduce) {
   *,
