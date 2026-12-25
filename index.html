@@ -1,16 +1,18 @@
 <!DOCTYPE html>
 <!-- hi mom <3 -->
-<html lang="en" data-theme="light">
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>wom — Chris</title>
-  <meta name="theme-color" content="#faf8f5" media="(prefers-color-scheme: light)" />
+  <meta id="theme-color-override" name="theme-color" content="#efeae1" media="not all" />
+  <meta name="theme-color" content="#efeae1" media="(prefers-color-scheme: light)" />
   <meta name="theme-color" content="#161922" media="(prefers-color-scheme: dark)" />
   <meta
     name="description"
     content="Chris (@wom) — Neovim plugins, 3D-printable keyboard models, CLI tools, and side projects."
   />
+  <link rel="canonical" href="https://wom.github.io/" />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://wom.github.io/" />
   <meta property="og:title" content="wom — Chris" />
@@ -21,32 +23,27 @@
   <link
     rel="icon"
     type="image/svg+xml"
-    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='2' y='2' width='60' height='60' rx='14' fill='%23faf8f5' stroke='%23e6e1d9' stroke-width='4'/%3E%3Crect x='2' y='2' width='8' height='60' rx='4' fill='%235e81ac'/%3E%3Ctext x='36' y='43' text-anchor='middle' font-family='ui-monospace,monospace' font-size='34' font-weight='700' fill='%231f1d1b'%3Ew%3C/text%3E%3C/svg%3E"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='2' y='2' width='60' height='60' rx='14' fill='%23efeae1' stroke='%23d9d1c5' stroke-width='4'/%3E%3Crect x='2' y='2' width='8' height='60' rx='4' fill='%235e81ac'/%3E%3Ctext x='36' y='43' text-anchor='middle' font-family='ui-monospace,monospace' font-size='34' font-weight='700' fill='%231f1d1b'%3Ew%3C/text%3E%3C/svg%3E"
   />
   <script>
-    (function () {
-      try {
-        var saved = localStorage.getItem("wom-theme");
-        var prefersDark =
-          window.matchMedia &&
-          window.matchMedia("(prefers-color-scheme: dark)").matches;
-        var theme =
-          saved === "dark" || saved === "light"
-            ? saved
-            : prefersDark
-              ? "dark"
-              : "light";
-        document.documentElement.setAttribute("data-theme", theme);
-      } catch (e) {
-        // Ignore storage errors
+    try {
+      const theme = localStorage.getItem("wom-theme");
+      if (theme === "dark" || theme === "light") {
+        document.documentElement.dataset.theme = theme;
+        const color = document.getElementById("theme-color-override");
+        color.content = theme === "dark" ? "#161922" : "#efeae1";
+        color.removeAttribute("media");
       }
-    })();
+    } catch {
+      // The CSS follows the system preference when storage is unavailable.
+    }
   </script>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link
-    href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
-    rel="stylesheet"
+    rel="preload"
+    href="assets/plus-jakarta-sans.woff2"
+    as="font"
+    type="font/woff2"
+    crossorigin
   />
   <link rel="stylesheet" href="styles.css" />
   <script src="app.js" defer></script>
@@ -60,6 +57,7 @@
           class="brand-handle mono"
           type="button"
           aria-live="polite"
+          disabled
         >@wom</button>
         <span class="brand-sep" aria-hidden="true">·</span>
         <span class="brand-location">Pittsburgh</span>
@@ -69,7 +67,7 @@
         class="theme-toggle"
         type="button"
         aria-label="Switch to dark theme"
-        aria-pressed="false"
+        disabled
       >
         <span class="theme-icon" aria-hidden="true"></span>
         <span class="theme-label">Dark</span>
@@ -84,13 +82,13 @@
               id="pup-toggle"
               class="pup-toggle"
               type="button"
-              aria-label="Showing Leo. Click to switch to Donut."
-              title="Click to swap between Leo and Donut"
+              aria-label="Leo and Donut"
+              disabled
             >
               <img
                 id="pup-main-img"
                 class="pup-main-img"
-                src="assets/leo.jpg"
+                src="assets/leo.webp"
                 alt="Leo, a Blenheim Cavalier King Charles Spaniel"
                 width="84"
                 height="84"
@@ -99,7 +97,7 @@
               <img
                 id="pup-secondary-img"
                 class="pup-secondary-img"
-                src="assets/donut.jpg"
+                src="assets/donut.webp"
                 alt=""
                 aria-hidden="true"
                 width="32"
@@ -148,10 +146,204 @@
             class="filter-bar"
             role="group"
             aria-label="Filter projects by category"
-          ></div>
+            inert
+          >
+            <button class="filter-pill" type="button" data-category="All" aria-pressed="true">All</button>
+            <button class="filter-pill" type="button" data-category="Neovim" aria-pressed="false"><span class="filter-dot" aria-hidden="true"></span>Neovim</button>
+            <button class="filter-pill" type="button" data-category="Tools" aria-pressed="false"><span class="filter-dot" aria-hidden="true"></span>Tools</button>
+            <button class="filter-pill" type="button" data-category="3D" aria-pressed="false"><span class="filter-dot" aria-hidden="true"></span>3D</button>
+            <button class="filter-pill" type="button" data-category="Other" aria-pressed="false" hidden><span class="filter-dot" aria-hidden="true"></span>Other</button>
+          </div>
         </div>
 
-        <div id="projects-grid" class="projects-grid" aria-live="polite"></div>
+        <div id="projects-grid" class="projects-grid">
+          <article class="project-card" data-category="Neovim" data-repo="wombient">
+            <div class="card-header">
+              <div class="card-title-wrap">
+                <span class="icon-badge">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="4" rx="1.5"/><rect x="6" y="10" width="15" height="4" rx="1.5"/><rect x="9" y="16" width="12" height="4" rx="1.5"/></svg>
+                </span>
+                <h3 class="card-title"><a href="https://github.com/wom/wombient" target="_blank" rel="noopener noreferrer">wombient</a></h3>
+              </div>
+              <div class="card-counts">
+                <span class="count-item" data-count="stars" title="15 stars"><span aria-hidden="true">★</span> <span class="count-value">15</span><span class="count-label visually-hidden"> stars</span></span>
+                <span class="count-item" data-count="forks" title="0 forks" hidden><span class="count-value">0</span><span class="count-label"> forks</span></span>
+              </div>
+            </div>
+            <p class="card-description">Ambient structural shading for Neovim buffers — subtle per-block background tints and a soft left stripe powered by Tree-sitter and LSP folds.</p>
+            <div class="card-tags">
+              <span class="tag-chip">neovim</span>
+              <span class="tag-chip">lua</span>
+              <span class="tag-chip">tree-sitter</span>
+            </div>
+            <div class="card-footer">
+              <div class="card-meta">
+                <span class="card-language">Lua</span>
+                <span class="meta-sep" aria-hidden="true">·</span>
+                <time datetime="2026-07-06T04:30:31Z">Jul 2026</time>
+              </div>
+              <div class="card-links">
+                <a class="card-link card-homepage" target="_blank" rel="noopener noreferrer" hidden>Site ↗</a>
+                <a class="card-link card-repo" href="https://github.com/wom/wombient" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+              </div>
+            </div>
+          </article>
+          <article class="project-card" data-category="Neovim" data-repo="womwiki">
+            <div class="card-header">
+              <div class="card-title-wrap">
+                <span class="icon-badge">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.3 10.9 15.7 7.1M8.3 13.1 15.7 16.9"/></svg>
+                </span>
+                <h3 class="card-title"><a href="https://github.com/wom/womwiki" target="_blank" rel="noopener noreferrer">womwiki</a></h3>
+              </div>
+              <div class="card-counts">
+                <span class="count-item" data-count="stars" title="6 stars"><span aria-hidden="true">★</span> <span class="count-value">6</span><span class="count-label visually-hidden"> stars</span></span>
+                <span class="count-item" data-count="forks" title="2 forks"><span class="count-value">2</span><span class="count-label"> forks</span></span>
+              </div>
+            </div>
+            <p class="card-description">A personal wiki plugin for Neovim with daily notes, [[wikilinks]], backlinks, link graph, calendar view, and multi-picker support.</p>
+            <div class="card-tags">
+              <span class="tag-chip">neovim</span>
+              <span class="tag-chip">wiki</span>
+              <span class="tag-chip">markdown</span>
+            </div>
+            <div class="card-footer">
+              <div class="card-meta">
+                <span class="card-language">Lua</span>
+                <span class="meta-sep" aria-hidden="true">·</span>
+                <time datetime="2026-08-08T05:32:07Z">Aug 2026</time>
+              </div>
+              <div class="card-links">
+                <a class="card-link card-homepage" target="_blank" rel="noopener noreferrer" hidden>Site ↗</a>
+                <a class="card-link card-repo" href="https://github.com/wom/womwiki" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+              </div>
+            </div>
+          </article>
+          <article class="project-card" data-category="Tools" data-repo="storyforge">
+            <div class="card-header">
+              <div class="card-title-wrap">
+                <span class="icon-badge">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6.5C10 4.8 6.5 4.5 3 5.5v13c3.5-1 7-1.7 9 1m0-13c2-1.7 5.5-2 9-1v13c-3.5-1-7-1.7-9 1m0-13v13"/></svg>
+                </span>
+                <h3 class="card-title"><a href="https://github.com/wom/StoryForge" target="_blank" rel="noopener noreferrer">StoryForge</a></h3>
+              </div>
+              <div class="card-counts">
+                <span class="count-item" data-count="stars" title="2 stars"><span aria-hidden="true">★</span> <span class="count-value">2</span><span class="count-label visually-hidden"> stars</span></span>
+                <span class="count-item" data-count="forks" title="0 forks" hidden><span class="count-value">0</span><span class="count-label"> forks</span></span>
+              </div>
+            </div>
+            <p class="card-description">Full-screen TUI and MCP server that generates illustrated children&#x27;s bedtime stories with AI, persistent worlds, and character registries.</p>
+            <div class="card-tags">
+              <span class="tag-chip">tui</span>
+              <span class="tag-chip">mcp</span>
+              <span class="tag-chip">bedtime stories</span>
+            </div>
+            <div class="card-footer">
+              <div class="card-meta">
+                <span class="card-language">Python</span>
+                <span class="meta-sep" aria-hidden="true">·</span>
+                <time datetime="2026-11-24T01:11:48Z">Nov 2026</time>
+              </div>
+              <div class="card-links">
+                <a class="card-link card-homepage" target="_blank" rel="noopener noreferrer" hidden>Site ↗</a>
+                <a class="card-link card-repo" href="https://github.com/wom/StoryForge" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+              </div>
+            </div>
+          </article>
+          <article class="project-card" data-category="3D" data-repo="womodels">
+            <div class="card-header">
+              <div class="card-title-wrap">
+                <span class="icon-badge">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9ZM4 7.5l8 4.5 8-4.5M12 12v9"/></svg>
+                </span>
+                <h3 class="card-title"><a href="https://github.com/wom/womodels" target="_blank" rel="noopener noreferrer">womodels</a></h3>
+              </div>
+              <div class="card-counts">
+                <span class="count-item" data-count="stars" title="0 stars"><span aria-hidden="true">★</span> <span class="count-value">0</span><span class="count-label visually-hidden"> stars</span></span>
+                <span class="count-item" data-count="forks" title="0 forks" hidden><span class="count-value">0</span><span class="count-label"> forks</span></span>
+              </div>
+            </div>
+            <p class="card-description">Practical 3D-printable OpenSCAD models for split keyboards and desks — including Glove80 and Go60 perches with built-in phone cradles.</p>
+            <div class="card-tags">
+              <span class="tag-chip">openscad</span>
+              <span class="tag-chip">3d printing</span>
+              <span class="tag-chip">keyboards</span>
+            </div>
+            <div class="card-footer">
+              <div class="card-meta">
+                <span class="card-language">OpenSCAD</span>
+                <span class="meta-sep" aria-hidden="true">·</span>
+                <time datetime="2026-11-08T16:58:53Z">Nov 2026</time>
+              </div>
+              <div class="card-links">
+                <a class="card-link card-homepage" target="_blank" rel="noopener noreferrer" hidden>Site ↗</a>
+                  <a class="card-link" href="https://www.printables.com/model/1881381-go60-perch" target="_blank" rel="noopener noreferrer">Printables ↗</a>
+                <a class="card-link card-repo" href="https://github.com/wom/womodels" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+              </div>
+            </div>
+          </article>
+          <article class="project-card" data-category="Tools" data-repo="parse_cbz">
+            <div class="card-header">
+              <div class="card-title-wrap">
+                <span class="icon-badge">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2.5"/><path d="M4 11h16m-9 0v9"/></svg>
+                </span>
+                <h3 class="card-title"><a href="https://github.com/wom/parse_cbz" target="_blank" rel="noopener noreferrer">parse_cbz</a></h3>
+              </div>
+              <div class="card-counts">
+                <span class="count-item" data-count="stars" title="0 stars"><span aria-hidden="true">★</span> <span class="count-value">0</span><span class="count-label visually-hidden"> stars</span></span>
+                <span class="count-item" data-count="forks" title="1 fork"><span class="count-value">1</span><span class="count-label"> fork</span></span>
+              </div>
+            </div>
+            <p class="card-description">Zero-dependency Python dataclass and CLI for parsing manga and comic CBZ filenames — tested on 10,724+ real filenames.</p>
+            <div class="card-tags">
+              <span class="tag-chip">python</span>
+              <span class="tag-chip">cli</span>
+              <span class="tag-chip">manga</span>
+            </div>
+            <div class="card-footer">
+              <div class="card-meta">
+                <span class="card-language">Python</span>
+                <span class="meta-sep" aria-hidden="true">·</span>
+                <time datetime="2026-01-20T23:01:35Z">Jan 2026</time>
+              </div>
+              <div class="card-links">
+                <a class="card-link card-homepage" target="_blank" rel="noopener noreferrer" hidden>Site ↗</a>
+                <a class="card-link card-repo" href="https://github.com/wom/parse_cbz" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+              </div>
+            </div>
+          </article>
+        </div>
+        <p id="filter-status" class="visually-hidden" role="status"></p>
+        <template id="project-template">
+          <article class="project-card" data-category="" data-repo="">
+            <div class="card-header">
+              <div class="card-title-wrap">
+                <span class="icon-badge">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l2.2 6.2 6.3 2.3-6.3 2.3L12 20l-2.2-6.2-6.3-2.3 6.3-2.3Z"/></svg>
+                </span>
+                <h3 class="card-title"><a target="_blank" rel="noopener noreferrer"></a></h3>
+              </div>
+              <div class="card-counts">
+                <span class="count-item" data-count="stars" title="0 stars"><span aria-hidden="true">★</span> <span class="count-value">0</span><span class="count-label visually-hidden"> stars</span></span>
+                <span class="count-item" data-count="forks" title="0 forks" hidden><span class="count-value">0</span><span class="count-label"> forks</span></span>
+              </div>
+            </div>
+            <p class="card-description"></p>
+            <div class="card-tags" hidden></div>
+            <div class="card-footer">
+              <div class="card-meta" hidden>
+                <span class="card-language" hidden></span>
+                <span class="meta-sep" aria-hidden="true" hidden>·</span>
+                <time hidden></time>
+              </div>
+              <div class="card-links">
+                <a class="card-link card-homepage" target="_blank" rel="noopener noreferrer" hidden>Site ↗</a>
+                <a class="card-link card-repo" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+              </div>
+            </div>
+          </article>
+        </template>
       </section>
     </main>
 

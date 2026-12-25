@@ -25,10 +25,12 @@
   const TOAST_DURATION_MS = 3600;
 
   let cmdlineEl = null;
+  let cmdlineOrigin = null;
   let inputEl = null;
   let toastEl = null;
   let toastTimer = null;
   let closedEl = null;
+  let quitOrigin = null;
   let history = [];
   let historyCursor = 0;
 
@@ -95,18 +97,13 @@
   }
 
   function getCards() {
-    return Array.from(document.querySelectorAll("#projects-grid .project-card"));
+    return Array.from(document.querySelectorAll("#projects-grid .project-card:not([hidden])"));
   }
 
   function clearCardSelection() {
-    let hadSelection = false;
-    for (const card of getCards()) {
-      if (card.classList.contains("is-vim-selected")) {
-        card.classList.remove("is-vim-selected");
-        hadSelection = true;
-      }
-    }
-    return hadSelection;
+    const card = document.querySelector("#projects-grid .is-vim-selected");
+    card?.classList.remove("is-vim-selected");
+    return Boolean(card);
   }
 
   function stepCard(delta) {
@@ -124,19 +121,20 @@
           : cards.length - 1
         : (currentIdx + delta + cards.length) % cards.length;
 
-    for (const card of cards) {
-      card.classList.remove("is-vim-selected");
-    }
+    cards[currentIdx]?.classList.remove("is-vim-selected");
 
     const target = cards[nextIdx];
     target.classList.add("is-vim-selected");
-    target.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    const behavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      ? "instant"
+      : "smooth";
+    target.scrollIntoView({ block: "nearest", behavior });
     return true;
   }
 
   function openSelectedCard() {
     const active = document.querySelector(
-      "#projects-grid .project-card.is-vim-selected"
+      "#projects-grid .project-card.is-vim-selected:not([hidden])"
     );
     if (!active) return false;
 
@@ -152,8 +150,10 @@
   /* ------------------------------------------------------------------------ */
 
   function quitPage() {
+    if (isQuit()) return;
     clearCardSelection();
     const shell = document.querySelector(".page-shell");
+    quitOrigin = shell?.contains(document.activeElement) ? document.activeElement : null;
     if (shell) {
       shell.classList.add("is-vim-quit");
     }
@@ -186,10 +186,12 @@
     if (shell) {
       shell.classList.remove("is-vim-quit");
     }
-    if (closedEl && closedEl.parentNode) {
-      closedEl.parentNode.removeChild(closedEl);
-    }
+    if (!closedEl) return;
+    closedEl.remove();
     closedEl = null;
+    const focusTarget = quitOrigin?.isConnected ? quitOrigin : document.getElementById("handle-egg");
+    focusTarget?.focus({ preventScroll: true });
+    quitOrigin = null;
   }
 
   /* ------------------------------------------------------------------------ */
@@ -299,13 +301,14 @@
   }
 
   function closeCmdline() {
-    if (!cmdlineEl) return;
+    if (!isCmdlineOpen()) return;
     resetTabCycle();
     cmdlineEl.classList.remove("is-open");
-    if (inputEl) {
-      inputEl.value = "";
-      inputEl.blur();
+    inputEl.value = "";
+    if (cmdlineOrigin?.isConnected && cmdlineOrigin !== document.body) {
+      cmdlineOrigin.focus({ preventScroll: true });
     }
+    cmdlineOrigin = null;
   }
 
   function autocompleteInput() {
@@ -371,6 +374,11 @@
         closeCmdline();
         return;
       }
+      if (e.key === "Tab" && e.shiftKey) {
+        closeCmdline();
+        e.preventDefault();
+        return;
+      }
       if (e.key === "Tab") {
         e.preventDefault();
         autocompleteInput();
@@ -395,7 +403,9 @@
   }
 
   function openCmdline() {
+    if (isCmdlineOpen()) return;
     ensureCmdline();
+    cmdlineOrigin = document.activeElement;
     hideToast();
     resetTabCycle();
     historyCursor = history.length;

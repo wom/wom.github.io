@@ -8,120 +8,27 @@
   const GITHUB_USER = "wom";
   const GITHUB_PROFILE_URL = `https://github.com/${GITHUB_USER}`;
   const GITHUB_REPOS_URL = `https://api.github.com/users/${GITHUB_USER}/repos?per_page=100&sort=updated`;
-  const CACHE_KEY = "wom_gh_repos_v1";
+  const CACHE_KEY = "wom_gh_repos_v2";
   const CACHE_TTL_MS = 15 * 60 * 1000;
   const THEME_KEY = "wom-theme";
+  const systemTheme = window.matchMedia("(prefers-color-scheme: dark)");
   const SVG_NS = "http://www.w3.org/2000/svg";
   const LEO_SOCK_URL = "https://avatars.githubusercontent.com/u/63154?v=4";
-
-  const CATEGORY_ORDER = ["Neovim", "Tools", "3D", "Other"];
-  const CATEGORIES = {
-    Neovim: { accent: "sky" },
-    Tools: { accent: "peach" },
-    "3D": { accent: "sage" },
-    Other: { accent: "lavender" },
-  };
 
   const PUPS = [
     {
       name: "Leo",
-      src: "assets/leo.jpg",
+      src: "assets/leo.webp",
       alt: "Leo, a Blenheim Cavalier King Charles Spaniel",
     },
     {
       name: "Donut",
-      src: "assets/donut.jpg",
+      src: "assets/donut.webp",
       alt: "Donut, a Ruby Cavalier King Charles Spaniel",
     },
   ];
 
-  // Curated catalog & fallback snapshot (preserves descriptions when GitHub returns null)
-  const CURATED_PROJECTS = {
-    wombient: {
-      name: "wombient",
-      category: "Neovim",
-      description:
-        "Ambient structural shading for Neovim buffers — subtle per-block background tints and a soft left stripe powered by Tree-sitter and LSP folds.",
-      language: "Lua",
-      stars: 15,
-      forks: 0,
-      pushed_at: "2026-07-06T04:30:31Z",
-      html_url: "https://github.com/wom/wombient",
-      homepage: null,
-      icon: "stripes",
-      tags: ["neovim", "lua", "tree-sitter"],
-      extraLinks: [],
-    },
-    womwiki: {
-      name: "womwiki",
-      category: "Neovim",
-      description:
-        "A personal wiki plugin for Neovim with daily notes, [[wikilinks]], backlinks, link graph, calendar view, and multi-picker support.",
-      language: "Lua",
-      stars: 6,
-      forks: 2,
-      pushed_at: "2026-08-08T05:32:07Z",
-      html_url: "https://github.com/wom/womwiki",
-      homepage: null,
-      icon: "wiki",
-      tags: ["neovim", "wiki", "markdown"],
-      extraLinks: [],
-    },
-    storyforge: {
-      name: "StoryForge",
-      category: "Tools",
-      description:
-        "Full-screen TUI and MCP server that generates illustrated children's bedtime stories with AI, persistent worlds, and character registries.",
-      language: "Python",
-      stars: 2,
-      forks: 0,
-      pushed_at: "2026-11-24T01:11:48Z",
-      html_url: "https://github.com/wom/StoryForge",
-      homepage: null,
-      icon: "book",
-      tags: ["tui", "mcp", "bedtime stories"],
-      extraLinks: [],
-    },
-    womodels: {
-      name: "womodels",
-      category: "3D",
-      description:
-        "Practical 3D-printable OpenSCAD models for split keyboards and desks — including Glove80 and Go60 perches with built-in phone cradles.",
-      language: "OpenSCAD",
-      stars: 0,
-      forks: 0,
-      pushed_at: "2026-11-08T16:58:53Z",
-      html_url: "https://github.com/wom/womodels",
-      homepage: null,
-      icon: "cube",
-      tags: ["openscad", "3d printing", "keyboards"],
-      extraLinks: [
-        {
-          label: "Printables",
-          url: "https://www.printables.com/model/1881381-go60-perch",
-        },
-      ],
-    },
-    parse_cbz: {
-      name: "parse_cbz",
-      category: "Tools",
-      description:
-        "Zero-dependency Python dataclass and CLI for parsing manga and comic CBZ filenames — tested on 10,724+ real filenames.",
-      language: "Python",
-      stars: 0,
-      forks: 1,
-      pushed_at: "2026-01-20T23:01:35Z",
-      html_url: "https://github.com/wom/parse_cbz",
-      homepage: null,
-      icon: "comic",
-      tags: ["python", "cli", "manga"],
-      extraLinks: [],
-    },
-  };
-
-  let allProjects = [];
-  let activeCategory = "All";
-  const scriptLoadCache = new Map();
+  const assetLoads = new Map();
 
   let triggerHiMom = () => {
     console.log("hi mom <3");
@@ -136,26 +43,14 @@
   /* Helpers                                                                  */
   /* ------------------------------------------------------------------------ */
 
-  function isSafeHttpUrl(url) {
-    if (typeof url !== "string" || !url.trim()) {
-      return false;
-    }
+  function safeHttpUrl(value) {
+    if (typeof value !== "string" || !value.trim()) return "";
     try {
-      const parsed = new URL(url.trim());
-      return parsed.protocol === "https:" || parsed.protocol === "http:";
+      const url = new URL(value);
+      return url.protocol === "https:" || url.protocol === "http:" ? url.href : "";
     } catch {
-      return false;
+      return "";
     }
-  }
-
-  function createExternalLink(url, text, className) {
-    const link = document.createElement("a");
-    if (className) link.className = className;
-    link.href = isSafeHttpUrl(url) ? url : GITHUB_PROFILE_URL;
-    link.target = "_blank";
-    link.rel = "noopener noreferrer";
-    link.textContent = text;
-    return link;
   }
 
   function svgEl(tag, attrs = {}) {
@@ -166,23 +61,29 @@
     return el;
   }
 
-  function loadScriptOnce(src) {
-    if (scriptLoadCache.has(src)) {
-      return scriptLoadCache.get(src);
+  function loadAsset(src, tag, attribute, attributes = {}) {
+    if (!assetLoads.has(src)) {
+      assetLoads.set(src, new Promise((resolve, reject) => {
+        const element = document.createElement(tag);
+        Object.assign(element, attributes);
+        element[attribute] = src;
+        element.onload = resolve;
+        element.onerror = () => {
+          assetLoads.delete(src);
+          element.remove();
+          reject(new Error(`Failed to load ${src}`));
+        };
+        document.head.append(element);
+      }));
     }
-    const promise = new Promise((resolve, reject) => {
-      const script = document.createElement("script");
-      script.src = src;
-      script.async = true;
-      script.onload = () => resolve();
-      script.onerror = () => {
-        scriptLoadCache.delete(src);
-        reject(new Error(`Failed to load ${src}`));
-      };
-      document.head.appendChild(script);
-    });
-    scriptLoadCache.set(src, promise);
-    return promise;
+    return assetLoads.get(src);
+  }
+
+  function loadToybox(script) {
+    return Promise.all([
+      loadAsset("toybox.css", "link", "href", { rel: "stylesheet" }),
+      loadAsset(script, "script", "src"),
+    ]);
   }
 
   function isEditableTarget(el) {
@@ -194,85 +95,6 @@
       tag === "select" ||
       Boolean(el.isContentEditable)
     );
-  }
-
-  function formatUpdatedDate(isoString) {
-    if (!isoString) return "";
-    const date = new Date(isoString);
-    if (Number.isNaN(date.getTime())) return "";
-    return date.toLocaleDateString("en-US", {
-      month: "short",
-      year: "numeric",
-    });
-  }
-
-  function categoryAccent(category) {
-    return (CATEGORIES[category] || CATEGORIES.Other).accent;
-  }
-
-  function createProjectIcon(iconKey) {
-    const svg = svgEl("svg", {
-      viewBox: "0 0 24 24",
-      fill: "none",
-      stroke: "currentColor",
-      "stroke-width": "2",
-      "stroke-linecap": "round",
-      "stroke-linejoin": "round",
-      "aria-hidden": "true",
-    });
-
-    switch (iconKey) {
-      case "stripes":
-        svg.append(
-          svgEl("rect", { x: 3, y: 4, width: 18, height: 4, rx: 1.5 }),
-          svgEl("rect", { x: 6, y: 10, width: 15, height: 4, rx: 1.5 }),
-          svgEl("rect", { x: 9, y: 16, width: 12, height: 4, rx: 1.5 })
-        );
-        break;
-      case "wiki":
-        svg.append(
-          svgEl("circle", { cx: 6, cy: 12, r: 2.5 }),
-          svgEl("circle", { cx: 18, cy: 6, r: 2.5 }),
-          svgEl("circle", { cx: 18, cy: 18, r: 2.5 }),
-          svgEl("path", { d: "M8.3 10.9 L15.7 7.1" }),
-          svgEl("path", { d: "M8.3 13.1 L15.7 16.9" })
-        );
-        break;
-      case "book":
-        svg.append(
-          svgEl("path", {
-            d: "M12 6.5 C10 4.8 6.5 4.5 3 5.5 V18.5 C6.5 17.5 10 17.8 12 19.5",
-          }),
-          svgEl("path", {
-            d: "M12 6.5 C14 4.8 17.5 4.5 21 5.5 V18.5 C17.5 17.5 14 17.8 12 19.5",
-          }),
-          svgEl("path", { d: "M12 6.5 V19.5" })
-        );
-        break;
-      case "cube":
-        svg.append(
-          svgEl("path", { d: "M12 3 L20 7.5 V16.5 L12 21 L4 16.5 V7.5 Z" }),
-          svgEl("path", { d: "M4 7.5 L12 12 L20 7.5" }),
-          svgEl("path", { d: "M12 12 V21" })
-        );
-        break;
-      case "comic":
-        svg.append(
-          svgEl("rect", { x: 4, y: 4, width: 16, height: 16, rx: 2.5 }),
-          svgEl("path", { d: "M4 11 H20" }),
-          svgEl("path", { d: "M11 11 V20" })
-        );
-        break;
-      default:
-        svg.append(
-          svgEl("path", {
-            d: "M12 3 L14.2 9.2 L20.5 11.5 L14.2 13.8 L12 20 L9.8 13.8 L3.5 11.5 L9.8 9.2 Z",
-          })
-        );
-        break;
-    }
-
-    return svg;
   }
 
   function createThemeIcon(theme) {
@@ -315,368 +137,247 @@
   /* Projects & GitHub Sync                                                   */
   /* ------------------------------------------------------------------------ */
 
-  function inferCategory(repo) {
-    const langLower =
-      typeof repo.language === "string" ? repo.language.toLowerCase() : "";
-    const nameLower =
-      typeof repo.name === "string" ? repo.name.toLowerCase() : "";
-    const descLower =
-      typeof repo.description === "string" ? repo.description.toLowerCase() : "";
-    const topicsLower = Array.isArray(repo.topics)
-      ? repo.topics.join(" ").toLowerCase()
-      : "";
-    const haystack = `${nameLower} ${descLower} ${topicsLower}`;
+  const grid = document.getElementById("projects-grid");
+  const filterBar = document.getElementById("filter-bar");
+  const filterStatus = document.getElementById("filter-status");
+  const stats = document.getElementById("hero-stats");
+  const badge = document.getElementById("sync-badge");
+  const projectTemplate = document.getElementById("project-template");
+  const filterButtons = Array.from(filterBar.querySelectorAll("button"));
+  const dateFormatter = new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+  let cards = Array.from(grid.children);
+  let activeCategory = "All";
+  let pendingRepos = null;
 
-    if (langLower === "lua" || /\bneovim\b|\bnvim\b/.test(haystack)) {
-      return "Neovim";
-    }
-    if (langLower === "openscad" || /\bopenscad\b|\b3d\b|\bstl\b/.test(haystack)) {
-      return "3D";
-    }
+  function inferCategory(repo) {
+    const language = (repo.language || "").toLowerCase();
+    const keywords = [repo.name, repo.description, ...repo.topics].join(" ").toLowerCase();
+
+    if (language === "lua" || /\bneovim\b|\bnvim\b/.test(keywords)) return "Neovim";
+    if (language === "openscad" || /\bopenscad\b|\b3d\b|\bstl\b/.test(keywords)) return "3D";
     if (
-      /\bcli\b|\btui\b|\btool\b|\bmcp\b/.test(haystack) ||
-      ["python", "rust", "go", "shell", "typescript", "javascript"].includes(
-        langLower
-      )
+      /\bcli\b|\btui\b|\btool\b|\bmcp\b/.test(keywords) ||
+      ["python", "rust", "go", "shell", "typescript", "javascript"].includes(language)
     ) {
       return "Tools";
     }
     return "Other";
   }
 
-  function sortProjects(projects) {
-    return projects.slice().sort((a, b) => {
-      if (b.stars !== a.stars) return b.stars - a.stars;
-      return (
-        new Date(b.pushed_at || 0).getTime() -
-        new Date(a.pushed_at || 0).getTime()
-      );
+  function applyFilter(announce = false) {
+    let visibleCount = 0;
+    for (const card of cards) {
+      card.hidden = activeCategory !== "All" && card.dataset.category !== activeCategory;
+      if (!card.hidden) visibleCount++;
+    }
+    for (const button of filterButtons) {
+      button.setAttribute("aria-pressed", String(button.dataset.category === activeCategory));
+    }
+    if (announce) {
+      filterStatus.textContent = activeCategory === "All"
+        ? `Showing all ${visibleCount} projects.`
+        : `Showing ${visibleCount} ${activeCategory} ${visibleCount === 1 ? "project" : "projects"}.`;
+    }
+  }
+
+  function updateFilters() {
+    const categories = new Set(cards.map((card) => card.dataset.category));
+    if (activeCategory !== "All" && !categories.has(activeCategory)) activeCategory = "All";
+    for (const button of filterButtons) {
+      button.hidden = button.dataset.category !== "All" && !categories.has(button.dataset.category);
+    }
+    applyFilter();
+  }
+
+  function initFilters() {
+    filterBar.inert = false;
+    filterBar.addEventListener("click", (event) => {
+      const button = event.target.closest("button");
+      if (!button) return;
+      const category = button.dataset.category;
+      const next = category === activeCategory ? "All" : category;
+      if (next === activeCategory) return;
+      activeCategory = next;
+      applyFilter(true);
+      window.WomVim?.clearCardSelection();
     });
   }
 
-  function buildFallbackProjects() {
-    const items = Object.values(CURATED_PROJECTS).map((project) => {
-      const category = project.category || "Other";
-      return { ...project, category, accent: categoryAccent(category) };
-    });
-    return sortProjects(items);
-  }
-
-  function mergeApiRepos(apiRepos) {
-    const filtered = apiRepos.filter((repo) => {
-      if (!repo || typeof repo.name !== "string") return false;
-      if (repo.fork === true || repo.archived === true) return false;
-      if (repo.name.toLowerCase() === "wom.github.io") return false;
-      return true;
-    });
-
-    const merged = filtered.map((repo) => {
+  function normalizeRepos(data) {
+    if (!Array.isArray(data)) throw new Error("Unexpected GitHub response");
+    const repos = new Map();
+    for (const repo of data) {
+      if (!repo || typeof repo.name !== "string" || !repo.name.trim()) continue;
       const key = repo.name.toLowerCase();
-      const curated = CURATED_PROJECTS[key];
-      const apiDesc =
-        typeof repo.description === "string" ? repo.description.trim() : "";
-
-      const description = apiDesc
-        ? apiDesc
-        : curated && curated.description
-          ? curated.description
-          : "A public project by @wom.";
-
-      const tags =
-        curated && Array.isArray(curated.tags) && curated.tags.length > 0
-          ? curated.tags
-          : Array.isArray(repo.topics)
-            ? repo.topics.slice(0, 3)
-            : [];
-
-      const category = curated ? curated.category : inferCategory(repo);
-
-      return {
+      if (repo.fork || repo.archived || key === "wom.github.io") continue;
+      repos.set(key, {
+        key,
         name: repo.name,
-        category,
-        description,
-        language: repo.language || (curated ? curated.language : null),
-        stars:
-          typeof repo.stargazers_count === "number"
-            ? repo.stargazers_count
-            : curated
-              ? curated.stars
-              : 0,
-        forks:
-          typeof repo.forks_count === "number"
-            ? repo.forks_count
-            : curated
-              ? curated.forks
-              : 0,
-        pushed_at: repo.pushed_at || (curated ? curated.pushed_at : null),
-        html_url: isSafeHttpUrl(repo.html_url)
-          ? repo.html_url
-          : curated
-            ? curated.html_url
-            : `${GITHUB_PROFILE_URL}/${encodeURIComponent(repo.name)}`,
-        homepage: isSafeHttpUrl(repo.homepage)
-          ? repo.homepage.trim()
-          : curated && isSafeHttpUrl(curated.homepage)
-            ? curated.homepage
-            : null,
-        accent: categoryAccent(category),
-        icon: curated ? curated.icon : "sparkle",
-        tags,
-        extraLinks:
-          curated && Array.isArray(curated.extraLinks) ? curated.extraLinks : [],
-      };
-    });
-
-    return merged.length > 0 ? sortProjects(merged) : buildFallbackProjects();
-  }
-
-  function renderHeroStats(projects) {
-    const statsEl = document.getElementById("hero-stats");
-    if (!statsEl) return;
-
-    const totalStars = projects.reduce((sum, p) => sum + (p.stars || 0), 0);
-    const projectWord = projects.length === 1 ? "project" : "projects";
-    const starWord = totalStars === 1 ? "star" : "stars";
-    statsEl.textContent = `${projects.length} public ${projectWord} · ${totalStars} ${starWord}`;
-  }
-
-  function renderFilters(projects) {
-    const filterBar = document.getElementById("filter-bar");
-    if (!filterBar) return;
-
-    const present = new Set(projects.map((p) => p.category || "Other"));
-    const items = ["All", ...CATEGORY_ORDER.filter((cat) => present.has(cat))];
-
-    if (!items.includes(activeCategory)) {
-      activeCategory = "All";
-    }
-
-    const fragment = document.createDocumentFragment();
-    for (const cat of items) {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "filter-pill";
-
-      if (cat !== "All") {
-        btn.classList.add("has-accent", `filter-accent-${categoryAccent(cat)}`);
-        const dot = document.createElement("span");
-        dot.className = "filter-dot";
-        dot.setAttribute("aria-hidden", "true");
-        btn.appendChild(dot);
-      }
-
-      const label = document.createElement("span");
-      label.textContent = cat;
-      btn.appendChild(label);
-
-      btn.setAttribute("aria-pressed", String(cat === activeCategory));
-      btn.addEventListener("click", () => {
-        const next = cat !== "All" && activeCategory === cat ? "All" : cat;
-        if (next === activeCategory) return;
-        activeCategory = next;
-        renderFilters(allProjects);
-        renderProjects(allProjects);
+        description: typeof repo.description === "string" ? repo.description.trim() : "",
+        language: typeof repo.language === "string" ? repo.language : "",
+        stars: Number.isInteger(repo.stargazers_count) ? repo.stargazers_count : null,
+        forks: Number.isInteger(repo.forks_count) ? repo.forks_count : null,
+        pushedAt: typeof repo.pushed_at === "string" ? repo.pushed_at : "",
+        url: safeHttpUrl(repo.html_url),
+        homepage: safeHttpUrl(repo.homepage),
+        topics: Array.isArray(repo.topics) ? repo.topics.filter((topic) => typeof topic === "string") : [],
       });
-      fragment.appendChild(btn);
     }
-
-    filterBar.replaceChildren(fragment);
+    return [...repos.values()];
   }
 
-  function createProjectCard(project, index) {
-    const card = document.createElement("article");
-    card.className = `project-card card-accent-${project.accent || "lavender"}`;
-    card.style.animationDelay = `${Math.min(index * 40, 240)}ms`;
+  function setText(node, text) {
+    if (node.textContent !== text) node.textContent = text;
+  }
 
-    const header = document.createElement("div");
-    header.className = "card-header";
+  function updateCount(card, key, count) {
+    const item = card.querySelector(`[data-count="${key}"]`);
+    const number = item.querySelector(".count-value");
+    const label = count === 1 ? key.slice(0, -1) : key;
+    setText(number, String(count));
+    setText(item.querySelector(".count-label"), ` ${label}`);
+    item.title = `${count} ${label}`;
+    item.hidden = key === "forks" && count === 0;
+  }
 
-    const titleWrap = document.createElement("div");
-    titleWrap.className = "card-title-wrap";
-
-    const iconBadge = document.createElement("span");
-    iconBadge.className = "icon-badge";
-    iconBadge.appendChild(createProjectIcon(project.icon));
-
-    const title = document.createElement("h3");
-    title.className = "card-title";
-    title.appendChild(createExternalLink(project.html_url, project.name));
-
-    titleWrap.append(iconBadge, title);
-
-    const counts = document.createElement("div");
-    counts.className = "card-counts";
-
-    const starItem = document.createElement("span");
-    starItem.className = "count-item";
-    starItem.title = `${project.stars} stars`;
-    starItem.setAttribute("aria-label", `${project.stars} stars`);
-    starItem.textContent = `★ ${project.stars}`;
-    counts.appendChild(starItem);
-
-    if (project.forks > 0) {
-      const forkLabel = `${project.forks} ${project.forks === 1 ? "fork" : "forks"}`;
-      const forkItem = document.createElement("span");
-      forkItem.className = "count-item";
-      forkItem.title = forkLabel;
-      forkItem.setAttribute("aria-label", forkLabel);
-      forkItem.textContent = `⑂ ${project.forks}`;
-      counts.appendChild(forkItem);
+  function updateCard(card, repo, isNew) {
+    if (isNew) {
+      card.dataset.repo = repo.key;
+      card.dataset.category = inferCategory(repo);
+      card.querySelector(".card-description").textContent =
+        repo.description || "A public project by @wom.";
     }
 
-    header.append(titleWrap, counts);
+    const title = card.querySelector(".card-title a");
+    const url = repo.url || title.href || `${GITHUB_PROFILE_URL}/${encodeURIComponent(repo.name)}`;
+    setText(title, repo.name);
+    title.href = url;
+    card.querySelector(".card-repo").href = url;
 
-    const desc = document.createElement("p");
-    desc.className = "card-description";
-    desc.textContent = project.description;
+    if (repo.stars !== null) updateCount(card, "stars", repo.stars);
+    if (repo.forks !== null) updateCount(card, "forks", repo.forks);
 
-    card.append(header, desc);
+    const meta = card.querySelector(".card-meta");
+    const [language, separator, date] = meta.children;
+    if (repo.language) setText(language, repo.language);
+    const timestamp = Date.parse(repo.pushedAt);
+    if (Number.isFinite(timestamp)) {
+      date.dateTime = repo.pushedAt;
+      setText(date, dateFormatter.format(timestamp));
+    }
+    language.hidden = !language.textContent;
+    date.hidden = !date.textContent;
+    separator.hidden = language.hidden || date.hidden;
+    meta.hidden = language.hidden && date.hidden;
 
-    if (Array.isArray(project.tags) && project.tags.length > 0) {
-      const tagsRow = document.createElement("div");
-      tagsRow.className = "card-tags";
-      for (const tag of project.tags) {
+    const homepage = card.querySelector(".card-homepage");
+    if (repo.homepage && repo.homepage !== url) {
+      homepage.href = repo.homepage;
+      homepage.hidden = false;
+    }
+
+    const tags = card.querySelector(".card-tags");
+    if (!tags.childElementCount && repo.topics.length) {
+      tags.append(...repo.topics.slice(0, 3).map((topic) => {
         const chip = document.createElement("span");
         chip.className = "tag-chip";
-        chip.textContent = tag;
-        tagsRow.appendChild(chip);
-      }
-      card.appendChild(tagsRow);
+        chip.textContent = topic;
+        return chip;
+      }));
+      tags.hidden = false;
     }
 
-    const footer = document.createElement("div");
-    footer.className = "card-footer";
-
-    const meta = document.createElement("div");
-    meta.className = "card-meta";
-
-    const updated = formatUpdatedDate(project.pushed_at);
-    if (project.language) {
-      const langSpan = document.createElement("span");
-      langSpan.textContent = project.language;
-      meta.appendChild(langSpan);
-    }
-    if (project.language && updated) {
-      const sep = document.createElement("span");
-      sep.className = "meta-sep";
-      sep.setAttribute("aria-hidden", "true");
-      sep.textContent = "·";
-      meta.appendChild(sep);
-    }
-    if (updated) {
-      const dateSpan = document.createElement("span");
-      dateSpan.textContent = updated;
-      meta.appendChild(dateSpan);
-    }
-
-    const links = document.createElement("div");
-    links.className = "card-links";
-
-    const extraCandidates = [];
-    if (project.homepage && project.homepage !== project.html_url) {
-      extraCandidates.push({ label: "Site", url: project.homepage });
-    }
-    if (Array.isArray(project.extraLinks)) {
-      extraCandidates.push(...project.extraLinks);
-    }
-
-    for (const item of extraCandidates) {
-      if (!item || !isSafeHttpUrl(item.url)) continue;
-      links.appendChild(createExternalLink(item.url, `${item.label} ↗`, "card-link"));
-    }
-
-    links.appendChild(createExternalLink(project.html_url, "GitHub ↗", "card-link"));
-
-    footer.append(meta, links);
-    card.appendChild(footer);
-
-    return card;
+    return {
+      card,
+      stars: Number(card.querySelector('[data-count="stars"] .count-value').textContent),
+      pushedAt: Date.parse(date.dateTime) || 0,
+    };
   }
 
-  function renderProjects(projects) {
-    const grid = document.getElementById("projects-grid");
-    if (!grid) return;
-
-    const visible =
-      activeCategory === "All"
-        ? projects
-        : projects.filter((p) => p.category === activeCategory);
-
-    if (visible.length === 0) {
-      const empty = document.createElement("p");
-      empty.className = "empty-state";
-      empty.textContent = "No matching projects.";
-      grid.replaceChildren(empty);
+  function applyLiveRepos(repos) {
+    if (!repos.length) return;
+    if (window.WomKatamari?.isActive()) {
+      pendingRepos = repos;
       return;
     }
 
-    const fragment = document.createDocumentFragment();
-    visible.forEach((project, idx) => {
-      fragment.appendChild(createProjectCard(project, idx));
+    const focused = document.activeElement;
+    const existing = new Map(cards.map((card) => [card.dataset.repo, card]));
+    const updated = repos.map((repo) => {
+      const card = existing.get(repo.key);
+      existing.delete(repo.key);
+      return updateCard(card || projectTemplate.content.firstElementChild.cloneNode(true), repo, !card);
     });
-    grid.replaceChildren(fragment);
-  }
+    updated.sort((a, b) => b.stars - a.stars || b.pushedAt - a.pushedAt);
 
-  function setSyncBadge(isLive, label) {
-    const badge = document.getElementById("sync-badge");
-    if (!badge) return;
-    badge.classList.toggle("is-live", isLive);
-    badge.textContent = label;
-    badge.title = isLive
-      ? "Synced with GitHub API (cached 15 min)"
-      : "Showing curated fallback snapshot";
-  }
+    for (const card of existing.values()) card.remove();
+    cards = updated.map(({ card }) => card);
+    let position = grid.firstElementChild;
+    for (const card of cards) {
+      if (card === position) {
+        position = position.nextElementSibling;
+      } else {
+        grid.insertBefore(card, position);
+      }
+    }
+    updateFilters();
 
-  function applyProjects(projects, isLive) {
-    allProjects = projects;
-    renderHeroStats(allProjects);
-    renderFilters(allProjects);
-    renderProjects(allProjects);
-    setSyncBadge(isLive, isLive ? "live" : "snapshot");
+    if (focused?.closest("#projects-grid, #filter-bar")) {
+      if (focused.isConnected && !focused.closest("[hidden]")) {
+        if (document.activeElement !== focused) focused.focus({ preventScroll: true });
+      } else {
+        filterButtons.find((button) => button.dataset.category === activeCategory)
+          ?.focus({ preventScroll: true });
+      }
+    }
+
+    const count = cards.length;
+    const stars = updated.reduce((sum, project) => sum + project.stars, 0);
+    setText(stats, `${count} public ${count === 1 ? "project" : "projects"} · ${stars} ${stars === 1 ? "star" : "stars"}`);
+    badge.classList.add("is-live");
+    badge.textContent = "live";
+    badge.title = "Synced with GitHub (cached for 15 minutes)";
   }
 
   function readCachedRepos() {
     try {
-      const raw = sessionStorage.getItem(CACHE_KEY);
-      if (!raw) return null;
-      const parsed = JSON.parse(raw);
-      if (!parsed || !Array.isArray(parsed.data)) return null;
-      if (Date.now() - parsed.savedAt > CACHE_TTL_MS) return null;
-      return parsed.data;
+      const cache = JSON.parse(sessionStorage.getItem(CACHE_KEY));
+      const age = Date.now() - cache?.savedAt;
+      if (age >= 0 && age < CACHE_TTL_MS && Array.isArray(cache.data) &&
+          cache.data.every((repo) => typeof repo?.key === "string" && Array.isArray(repo.topics))) {
+        return cache.data;
+      }
     } catch {
-      return null;
+      // An unavailable cache does not block the live request.
     }
-  }
-
-  function writeCachedRepos(data) {
-    try {
-      sessionStorage.setItem(
-        CACHE_KEY,
-        JSON.stringify({ savedAt: Date.now(), data })
-      );
-    } catch {
-      // Ignore storage quota/privacy errors
-    }
+    return null;
   }
 
   async function syncWithGitHub() {
     const cached = readCachedRepos();
     if (cached) {
-      applyProjects(mergeApiRepos(cached), true);
+      applyLiveRepos(cached);
       return;
     }
 
     try {
-      const res = await fetch(GITHUB_REPOS_URL, {
-        headers: { Accept: "application/vnd.github+json" },
+      const response = await fetch(GITHUB_REPOS_URL, {
+        signal: AbortSignal.timeout(6000),
       });
-      if (!res.ok) throw new Error(`GitHub API ${res.status}`);
-      const data = await res.json();
-      if (!Array.isArray(data)) throw new Error("Unexpected API payload");
-      writeCachedRepos(data);
-      applyProjects(mergeApiRepos(data), true);
+      if (!response.ok) return;
+      const repos = normalizeRepos(await response.json());
+      applyLiveRepos(repos);
+      try {
+        sessionStorage.setItem(CACHE_KEY, JSON.stringify({ savedAt: Date.now(), data: repos }));
+      } catch {
+        // Storage can be disabled or full.
+      }
     } catch {
-      setSyncBadge(false, "snapshot");
+      // The portfolio is already available as a static snapshot.
     }
   }
 
@@ -684,43 +385,28 @@
   /* Theme                                                                    */
   /* ------------------------------------------------------------------------ */
 
-  function applyTheme(theme) {
-    const normalized = theme === "dark" ? "dark" : "light";
-    document.documentElement.setAttribute("data-theme", normalized);
-
+  function updateThemeToggle() {
     const toggle = document.getElementById("theme-toggle");
-    if (!toggle) return;
+    const theme = currentTheme();
+    const target = theme === "dark" ? "Light" : "Dark";
+    toggle.setAttribute("aria-label", `${target} theme`);
+    toggle.querySelector(".theme-icon").replaceChildren(createThemeIcon(theme));
+    toggle.querySelector(".theme-label").textContent = target;
+  }
 
-    const isDark = normalized === "dark";
-    toggle.setAttribute("aria-pressed", String(isDark));
-    toggle.setAttribute(
-      "aria-label",
-      isDark ? "Switch to light theme" : "Switch to dark theme"
-    );
-
-    const iconWrap = toggle.querySelector(".theme-icon");
-    if (iconWrap) {
-      iconWrap.replaceChildren(createThemeIcon(normalized));
-    }
-
-    const label = toggle.querySelector(".theme-label");
-    if (label) {
-      label.textContent = isDark ? "Light" : "Dark";
-    }
+  function currentTheme() {
+    return document.documentElement.dataset.theme || (systemTheme.matches ? "dark" : "light");
   }
 
   function setTheme(mode) {
-    const current =
-      document.documentElement.getAttribute("data-theme") === "dark"
-        ? "dark"
-        : "light";
-    const next =
-      mode === "dark" || mode === "light"
-        ? mode
-        : current === "dark"
-          ? "light"
-          : "dark";
-    applyTheme(next);
+    const next = mode === "dark" || mode === "light"
+      ? mode
+      : currentTheme() === "dark" ? "light" : "dark";
+    document.documentElement.dataset.theme = next;
+    const color = document.getElementById("theme-color-override");
+    color.content = next === "dark" ? "#161922" : "#efeae1";
+    color.removeAttribute("media");
+    updateThemeToggle();
     try {
       localStorage.setItem(THEME_KEY, next);
     } catch {
@@ -730,15 +416,13 @@
   }
 
   function initThemeToggle() {
-    const current =
-      document.documentElement.getAttribute("data-theme") === "dark"
-        ? "dark"
-        : "light";
-    applyTheme(current);
-
     const toggle = document.getElementById("theme-toggle");
-    if (!toggle) return;
+    updateThemeToggle();
+    toggle.disabled = false;
     toggle.addEventListener("click", () => setTheme());
+    systemTheme.addEventListener("change", () => {
+      if (!document.documentElement.dataset.theme) updateThemeToggle();
+    });
   }
 
   /* ------------------------------------------------------------------------ */
@@ -747,7 +431,7 @@
 
   function initHandleEasterEgg() {
     const btn = document.getElementById("handle-egg");
-    if (!btn) return;
+    btn.disabled = false;
 
     let resetTimer = null;
     let showingEgg = false;
@@ -786,7 +470,6 @@
     const mainImg = document.getElementById("pup-main-img");
     const secondaryImg = document.getElementById("pup-secondary-img");
     const caption = document.getElementById("pup-caption");
-    if (!toggle || !mainImg || !secondaryImg || !caption) return;
 
     const KATAMARI_CLICKS = 10;
     let activePupIndex = 0;
@@ -802,18 +485,19 @@
 
       mainImg.onerror = null;
       inSockMode = false;
-      mainImg.src = current.src;
+      if (mainImg.getAttribute("src") !== current.src) mainImg.src = current.src;
       mainImg.alt = current.alt;
-      secondaryImg.src = other.src;
+      if (secondaryImg.getAttribute("src") !== other.src) secondaryImg.src = other.src;
       caption.textContent = captionText || current.name;
       toggle.setAttribute(
         "aria-label",
-        `Showing ${current.name}. Click to switch to ${other.name}.`
+        `Showing ${current.name}. Switch to ${other.name}.`
       );
     }
 
     function activateSockMode() {
       clearTimeout(resetTimer);
+      clickCount = 0;
       activePupIndex = 0;
       inSockMode = true;
       secondaryImg.src = PUPS[1].src;
@@ -821,23 +505,21 @@
       caption.textContent = "Leo · sock acquired";
       toggle.setAttribute(
         "aria-label",
-        "Showing Leo with a sock. Click to switch to Donut."
+        "Showing Leo with a sock. Switch to Donut."
       );
 
       mainImg.onerror = () => {
-        mainImg.onerror = null;
-        inSockMode = false;
-        mainImg.src = PUPS[0].src;
-        mainImg.alt = PUPS[0].alt;
-        caption.textContent = "Leo · sock (offline)";
+        renderPup(0, "Leo · sock (offline)");
       };
       mainImg.src = LEO_SOCK_URL;
     }
 
     function launchKatamari(forcedIndex) {
+      if (window.WomKatamari?.isActive()) return;
       if (window.WomVim && window.WomVim.isQuit()) {
         window.WomVim.reopenPage();
       }
+      window.WomVim?.closeCmdline();
       if (typeof forcedIndex === "number") {
         renderPup(forcedIndex);
       }
@@ -849,15 +531,19 @@
       const pupInfo = inSockMode
         ? {
             name: current.name,
-            src: mainImg.currentSrc || mainImg.src,
+            src: mainImg.src,
             alt: mainImg.alt,
           }
         : current;
       caption.textContent = current.name;
 
-      loadScriptOnce("katamari.js")
+      loadToybox("katamari.js")
         .then(() => {
           if (window.WomKatamari && !window.WomKatamari.isActive()) {
+            const bounds = toggle.getBoundingClientRect();
+            if (bounds.top < 0 || bounds.bottom > document.documentElement.clientHeight) {
+              toggle.scrollIntoView({ block: "center", behavior: "instant" });
+            }
             window.WomKatamari.start({
               pup: pupInfo,
               otherPup,
@@ -868,6 +554,11 @@
                 caption.textContent = inSockMode
                   ? "Leo · sock acquired"
                   : PUPS[activePupIndex].name;
+                if (pendingRepos) {
+                  const repos = pendingRepos;
+                  pendingRepos = null;
+                  applyLiveRepos(repos);
+                }
               },
             });
           }
@@ -892,6 +583,9 @@
       launchKatamari,
     };
 
+    renderPup(0);
+    toggle.disabled = false;
+
     toggle.addEventListener("dragstart", (e) => {
       e.preventDefault();
     });
@@ -912,7 +606,7 @@
       let nextCaption = nextPup.name;
 
       if (clickCount === 7) {
-        loadScriptOnce("katamari.js").catch(() => {});
+        loadToybox("katamari.js").catch(() => {});
       }
 
       if (clickCount >= 7) {
@@ -949,7 +643,7 @@
     };
 
     document.addEventListener("keydown", (e) => {
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
       if (isEditableTarget(e.target)) return;
       if (window.WomKatamari && window.WomKatamari.isActive()) return;
       if (window.WomVim && window.WomVim.isCmdlineOpen()) return;
@@ -957,9 +651,11 @@
       if (e.key === ":") {
         e.preventDefault();
         resetKeyBuffer();
-        loadScriptOnce("vimmode.js")
+        loadToybox("vimmode.js")
           .then(() => {
-            if (window.WomVim) window.WomVim.openCmdline();
+            if (!window.WomKatamari?.isActive() && !window.WomVim.isCmdlineOpen()) {
+              window.WomVim.openCmdline();
+            }
           })
           .catch(() => {});
         return;
@@ -967,6 +663,7 @@
 
       if (e.key === "Enter" && window.WomVim) {
         resetKeyBuffer();
+        if (e.target.closest("a, button, summary")) return;
         if (window.WomVim.openSelectedCard()) {
           e.preventDefault();
         }
@@ -995,7 +692,7 @@
       if (e.key === "j" || e.key === "k") {
         if (window.WomVim && window.WomVim.isQuit()) return;
         const delta = e.key === "j" ? 1 : -1;
-        loadScriptOnce("vimmode.js")
+        loadToybox("vimmode.js")
           .then(() => {
             if (window.WomVim && !window.WomVim.isQuit()) {
               window.WomVim.stepCard(delta);
@@ -1032,7 +729,7 @@
         pupController.launchKatamari();
       },
       wombient() {
-        loadScriptOnce("vimmode.js")
+        loadToybox("vimmode.js")
           .then(() => {
             if (window.WomVim) window.WomVim.toggleWombient();
           })
@@ -1064,13 +761,9 @@
     initSecretKeys();
     initConsoleToybox();
 
-    applyProjects(buildFallbackProjects(), false);
+    initFilters();
     syncWithGitHub();
   }
 
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", init);
-  } else {
-    init();
-  }
+  init();
 })();

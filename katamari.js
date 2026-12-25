@@ -29,6 +29,9 @@
     ".project-card",
   ].join(",");
 
+  const MOVEMENT_KEYS = new Set([
+    "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "KeyW", "KeyA", "KeyS", "KeyD",
+  ]);
   const MAX_CLUMP_NODES = 26;
   const MAX_RADIUS = 165;
   const CARD_EAT_RADIUS = 68;
@@ -82,70 +85,53 @@
   /* Targets                                                                  */
   /* ------------------------------------------------------------------------ */
 
-  function updateLayerSize(layer) {
-    if (!layer) return;
-    const width = Math.max(
-      document.documentElement.scrollWidth,
-      window.innerWidth
-    );
-    const height = Math.max(
-      document.documentElement.scrollHeight,
-      window.innerHeight
-    );
-    layer.style.width = `${width}px`;
-    layer.style.height = `${height}px`;
-    if (state) {
-      state.docWidth = width;
-      state.docHeight = height;
-    }
+  function measureTarget(target, scrollX, scrollY) {
+    const rect = target.el.getBoundingClientRect();
+    target.left = rect.left + scrollX;
+    target.top = rect.top + scrollY;
+    target.right = target.left + rect.width;
+    target.bottom = target.top + rect.height;
+    target.cx = target.left + rect.width / 2;
+    target.cy = target.top + rect.height / 2;
+    target.w = rect.width;
+    target.h = rect.height;
+    target.area = rect.width * rect.height;
+    target.size = Math.sqrt(target.area);
   }
 
-  function collectTargets(layer, hud, pupToggle) {
-    const shell = document.querySelector(".page-shell") || document.body;
-    const nodes = Array.from(shell.querySelectorAll(TARGET_SELECTORS));
-    const seen = new Set();
+  function collectTargets(shell) {
+    const cards = new Map();
     const targets = [];
+    const { scrollX, scrollY } = window;
+    for (const el of shell.querySelectorAll(TARGET_SELECTORS)) {
+      const isCard = el.classList.contains("project-card");
+      const target = { el, isCard, eaten: false };
+      measureTarget(target, scrollX, scrollY);
+      if (target.w < 4 || target.h < 4) continue;
 
-    for (const el of nodes) {
-      if (seen.has(el)) continue;
-      seen.add(el);
-
-      if (pupToggle && (el === pupToggle || pupToggle.contains(el))) continue;
-      if (layer && layer.contains(el)) continue;
-      if (hud && hud.contains(el)) continue;
-
-      const rect = el.getBoundingClientRect();
-      if (rect.width < 4 || rect.height < 4) continue;
-
-      const left = rect.left + window.scrollX;
-      const top = rect.top + window.scrollY;
-      const area = rect.width * rect.height;
-
-      targets.push({
-        el,
-        left,
-        top,
-        right: left + rect.width,
-        bottom: top + rect.height,
-        cx: left + rect.width / 2,
-        cy: top + rect.height / 2,
-        w: rect.width,
-        h: rect.height,
-        area,
-        size: Math.sqrt(area),
-        isCard: el.classList.contains("project-card"),
-        eaten: false,
-      });
+      if (isCard) {
+        target.children = [];
+        cards.set(el, target);
+      } else {
+        cards.get(el.closest(".project-card"))?.children.push(target);
+      }
+      targets.push(target);
     }
-
-    for (const t of targets) {
-      if (!t.isCard) continue;
-      t.children = targets.filter(
-        (other) => other !== t && t.el.contains(other.el)
-      );
-    }
-
     return targets;
+  }
+
+  function refreshGeometry() {
+    if (!state || state.phase !== "playing") return;
+    const { scrollX, scrollY } = window;
+    const { clientWidth, clientHeight } = document.documentElement;
+    state.docWidth = clientWidth;
+    state.docHeight = Math.max(document.body.offsetHeight, clientHeight);
+    for (const target of state.targets) {
+      if (!target.eaten) measureTarget(target, scrollX, scrollY);
+    }
+    state.layer.style.width = `${state.docWidth}px`;
+    state.layer.style.height = `${state.docHeight}px`;
+    wake();
   }
 
   /* ------------------------------------------------------------------------ */
@@ -183,8 +169,7 @@
     }
   }
 
-  function stickToClump(target, hitAngle) {
-    if (!state) return;
+  function createPickup(target, hitAngle) {
 
     const clone = target.el.cloneNode(true);
     stripIds(clone);
@@ -218,21 +203,23 @@
     )})`;
     wrapper.appendChild(clone);
 
-    state.clumpEl.appendChild(wrapper);
-    while (state.clumpEl.children.length > MAX_CLUMP_NODES) {
-      state.clumpEl.removeChild(state.clumpEl.firstElementChild);
-    }
+    return wrapper;
   }
 
   /* ------------------------------------------------------------------------ */
   /* HUD & Rendering                                                          */
   /* ------------------------------------------------------------------------ */
 
+  function makeEl(tag, className, text) {
+    const el = document.createElement(tag);
+    if (className) el.className = className;
+    if (text !== undefined) el.textContent = text;
+    return el;
+  }
+
   function makeSep() {
-    const sep = document.createElement("span");
-    sep.className = "katamari-hud-sep";
+    const sep = makeEl("span", "katamari-hud-sep", "·");
     sep.setAttribute("aria-hidden", "true");
-    sep.textContent = "·";
     return sep;
   }
 
@@ -241,10 +228,6 @@
     const cm = ((state.radius * 2) / 10).toFixed(1);
     state.hudSizeEl.textContent = `${cm} cm`;
     state.hudCountEl.textContent = `${state.eatenCount} / ${state.totalTargets}`;
-    if (state.eatenCount >= state.totalTargets && state.totalTargets > 0) {
-      state.hudStatusEl.textContent = `All rolled up! · ${state.pup.name} is pleased`;
-      state.hudStatusEl.classList.add("is-complete");
-    }
   }
 
   function createStarSvg() {
@@ -289,60 +272,51 @@
     const verdictFn = VERDICTS[Math.floor(Math.random() * VERDICTS.length)];
     const verdict = verdictFn(judge.name);
 
-    const overlay = document.createElement("div");
+    const overlay = makeEl("dialog");
     overlay.id = "katamari-finale";
-    overlay.setAttribute("role", "dialog");
-    overlay.setAttribute("aria-modal", "true");
     overlay.setAttribute("aria-labelledby", "katamari-verdict-title");
+    overlay.setAttribute("aria-describedby", "katamari-verdict-text");
 
-    const starWrap = document.createElement("div");
-    starWrap.className = "katamari-star-wrap";
-    starWrap.appendChild(createStarSvg());
+    const starWrap = makeEl("div", "katamari-star-wrap");
+    starWrap.append(
+      createStarSvg(),
+      makeEl("p", "katamari-star-label", "a new star in the sky")
+    );
 
-    const starLabel = document.createElement("p");
-    starLabel.className = "katamari-star-label";
-    starLabel.textContent = "a new star in the sky";
-    starWrap.appendChild(starLabel);
+    const card = makeEl("div", "katamari-verdict-card");
 
-    const card = document.createElement("div");
-    card.className = "katamari-verdict-card";
-
-    const judgeImg = document.createElement("img");
-    judgeImg.className = "katamari-judge-img";
+    const judgeImg = makeEl("img", "katamari-judge-img");
     judgeImg.src = judge.src;
     judgeImg.alt = judge.alt || judge.name;
     judgeImg.width = 64;
     judgeImg.height = 64;
     judgeImg.draggable = false;
 
-    const title = document.createElement("h2");
+    const title = makeEl("h2", "katamari-verdict-title", `${judge.name}'s verdict`);
     title.id = "katamari-verdict-title";
-    title.className = "katamari-verdict-title";
-    title.textContent = `${judge.name}'s verdict`;
 
-    const verdictEl = document.createElement("p");
-    verdictEl.className = "katamari-verdict-text";
-    verdictEl.textContent = verdict;
+    const verdictEl = makeEl("p", "katamari-verdict-text", verdict);
+    verdictEl.id = "katamari-verdict-text";
+    const statsEl = makeEl(
+      "p",
+      "katamari-verdict-stats",
+      `${finalCm} cm · ${state.totalTargets} items · ${elapsedSec}s`
+    );
 
-    const statsEl = document.createElement("p");
-    statsEl.className = "katamari-verdict-stats";
-    statsEl.textContent = `${finalCm} cm · ${state.totalTargets} items · ${elapsedSec}s`;
+    const actions = makeEl("div", "katamari-verdict-actions");
 
-    const actions = document.createElement("div");
-    actions.className = "katamari-verdict-actions";
-
-    const resetBtn = document.createElement("button");
+    const resetBtn = makeEl("button", "katamari-reset-btn", "Reset (Esc)");
     resetBtn.type = "button";
-    resetBtn.className = "katamari-reset-btn";
-    resetBtn.textContent = "Reset (Esc)";
     resetBtn.addEventListener("click", stop);
     actions.appendChild(resetBtn);
 
     if (state.onRollAgain) {
-      const againBtn = document.createElement("button");
+      const againBtn = makeEl(
+        "button",
+        "katamari-secondary-btn",
+        `Roll as ${judge.name}`
+      );
       againBtn.type = "button";
-      againBtn.className = "katamari-secondary-btn";
-      againBtn.textContent = `Roll as ${judge.name}`;
       againBtn.addEventListener("click", () => {
         const again = state.onRollAgain;
         stop();
@@ -351,16 +325,20 @@
       actions.appendChild(againBtn);
     }
 
-    const note = document.createElement("span");
-    note.className = "katamari-verdict-note";
-    note.textContent = "hi mom <3";
+    const note = makeEl("span", "katamari-verdict-note", "hi mom <3");
 
     card.append(judgeImg, title, verdictEl, statsEl, actions, note);
     overlay.append(starWrap, card);
     document.body.appendChild(overlay);
 
     state.finaleEl = overlay;
-    resetBtn.focus();
+    resetBtn.autofocus = true;
+    overlay.addEventListener("cancel", (e) => {
+      e.preventDefault();
+      stop();
+    });
+    overlay.addEventListener("close", stop);
+    overlay.showModal();
   }
 
   function triggerFinale() {
@@ -388,9 +366,11 @@
 
     state.hud.style.display = "none";
 
-    const reducedMotion =
-      window.matchMedia &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      state.ballEl.hidden = true;
+      showFinaleCard(finalCm, elapsedSec);
+      return;
+    }
 
     // Launch ball up into the sky to become a star
     const skyX = window.scrollX + window.innerWidth / 2;
@@ -409,10 +389,7 @@
       3
     )}rad) scale(${coreScale.toFixed(3)})`;
 
-    const delay = reducedMotion ? 0 : 720;
-    state.finaleTimer = window.setTimeout(() => {
-      showFinaleCard(finalCm, elapsedSec);
-    }, delay);
+    state.finaleTimer = window.setTimeout(() => showFinaleCard(finalCm, elapsedSec), 720);
   }
 
   function renderBall() {
@@ -435,7 +412,7 @@
   function checkCollisions() {
     if (!state) return;
     const { x, y } = state;
-    let ateAny = false;
+    const pickedUp = [];
 
     for (const target of state.targets) {
       if (target.eaten) continue;
@@ -458,11 +435,9 @@
 
       const hitAngle = Math.atan2(target.cy - y, target.cx - x);
       target.eaten = true;
-      target.el.classList.add("katamari-eaten");
-      state.hiddenOriginals.push(target.el);
       state.eatenCount += 1;
 
-      if (target.isCard && Array.isArray(target.children)) {
+      if (target.isCard) {
         for (const child of target.children) {
           if (!child.eaten) {
             child.eaten = true;
@@ -475,11 +450,19 @@
         MAX_RADIUS,
         Math.sqrt(state.radius * state.radius + Math.max(85, target.area * 0.11))
       );
-      stickToClump(target, hitAngle);
-      ateAny = true;
+      pickedUp.push({ target, clone: createPickup(target, hitAngle) });
     }
 
-    if (ateAny) {
+    if (pickedUp.length) {
+      for (const { target } of pickedUp) {
+        target.el.classList.add("katamari-eaten");
+        state.hiddenOriginals.push(target.el);
+      }
+      state.clumpEl.append(...pickedUp.map(({ clone }) => clone).slice(-MAX_CLUMP_NODES));
+      while (state.clumpEl.children.length > MAX_CLUMP_NODES) {
+        state.clumpEl.firstElementChild.remove();
+      }
+
       updateHud();
       const remaining = state.totalTargets - state.eatenCount;
       if (
@@ -492,10 +475,18 @@
         triggerFinale();
       }
     }
+    return pickedUp.length > 0;
+  }
+
+  function wake() {
+    if (!state || state.phase !== "playing" || state.rafId) return;
+    state.lastTime = performance.now();
+    state.rafId = window.requestAnimationFrame(step);
   }
 
   function step(now) {
-    if (!state) return;
+    if (!state || state.phase !== "playing") return;
+    state.rafId = 0;
     const dt = Math.min(0.05, Math.max(0.001, (now - state.lastTime) / 1000));
     state.lastTime = now;
 
@@ -503,6 +494,10 @@
     let dirY = 0;
     const maxSpeed = 300 + (state.radius - 42) * 0.45;
     const accel = 1050;
+    const minX = Math.min(state.radius * 0.85, state.docWidth / 2);
+    const maxX = state.docWidth - minX;
+    const minY = Math.min(state.radius * 0.85, state.docHeight / 2);
+    const maxY = state.docHeight - minY;
 
     if (state.mode === "keyboard") {
       if (state.keys.has("ArrowLeft") || state.keys.has("KeyA")) dirX -= 1;
@@ -518,8 +513,8 @@
         state.vy += dirY * accel * dt;
       }
     } else if (state.pointerActive) {
-      const targetX = state.pointerClientX + window.scrollX;
-      const targetY = state.pointerClientY + window.scrollY;
+      const targetX = Math.max(minX, Math.min(maxX, state.pointerClientX + window.scrollX));
+      const targetY = Math.max(minY, Math.min(maxY, state.pointerClientY + window.scrollY));
       const dx = targetX - state.x;
       const dy = targetY - state.y;
       const dist = Math.hypot(dx, dy);
@@ -547,11 +542,6 @@
     const prevY = state.y;
     state.x += state.vx * dt;
     state.y += state.vy * dt;
-
-    const minX = state.radius;
-    const maxX = Math.max(minX, state.docWidth - state.radius);
-    const minY = state.radius;
-    const maxY = Math.max(minY, state.docHeight - state.radius);
 
     if (state.x < minX) {
       state.x = minX;
@@ -592,10 +582,16 @@
       state.angle += sign * (ds / Math.max(state.radius, 24));
     }
 
-    checkCollisions();
-    renderBall();
+    const ateAny = checkCollisions();
+    if (state.phase !== "playing") return;
+    if (ds > 0 || ateAny) renderBall();
 
-    state.rafId = window.requestAnimationFrame(step);
+    if (ateAny || dirX || dirY || Math.hypot(state.vx, state.vy) > 3) {
+      state.rafId = window.requestAnimationFrame(step);
+    } else {
+      state.vx = 0;
+      state.vy = 0;
+    }
   }
 
   /* ------------------------------------------------------------------------ */
@@ -607,7 +603,7 @@
 
     const pup = options.pup || {
       name: "Leo",
-      src: "assets/leo.jpg",
+      src: "assets/leo.webp",
       alt: "Leo",
     };
     const otherPup =
@@ -615,18 +611,20 @@
       (pup.name === "Leo"
         ? {
             name: "Donut",
-            src: "assets/donut.jpg",
+            src: "assets/donut.webp",
             alt: "Donut, a Ruby Cavalier King Charles Spaniel",
           }
         : {
             name: "Leo",
-            src: "assets/leo.jpg",
+            src: "assets/leo.webp",
             alt: "Leo, a Blenheim Cavalier King Charles Spaniel",
           });
     const onRollAgain =
       typeof options.onRollAgain === "function" ? options.onRollAgain : null;
     const originEl = options.originEl || document.getElementById("pup-main-img");
+    const shell = document.querySelector(".page-shell");
     const pupToggle = document.getElementById("pup-toggle");
+    const focused = document.activeElement;
     const onStop = typeof options.onStop === "function" ? options.onStop : null;
 
     const rect = originEl
@@ -644,7 +642,7 @@
 
     const layer = document.createElement("div");
     layer.id = "katamari-layer";
-    layer.setAttribute("aria-hidden", "true");
+    layer.inert = true;
 
     const ballEl = document.createElement("div");
     ballEl.id = "katamari-ball";
@@ -666,46 +664,32 @@
 
     const hud = document.createElement("div");
     hud.id = "katamari-hud";
-    hud.setAttribute("role", "status");
-    hud.setAttribute("aria-live", "polite");
+    const hudStats = makeEl("div", "katamari-hud-stats");
+    hudStats.setAttribute("role", "status");
 
-    const hudStatusEl = document.createElement("span");
-    hudStatusEl.className = "katamari-hud-status";
-    hudStatusEl.textContent = pup.name;
+    const hudStatusEl = makeEl("span", "katamari-hud-status", pup.name);
+    const hudSizeEl = makeEl("span", "katamari-hud-stat");
+    const hudCountEl = makeEl("span", "katamari-hud-stat");
+    const hudHint = makeEl("span", "katamari-hud-hint", "Mouse, touch, arrows or WASD");
 
-    const hudSizeEl = document.createElement("span");
-    hudSizeEl.className = "katamari-hud-stat";
-
-    const hudCountEl = document.createElement("span");
-    hudCountEl.className = "katamari-hud-stat";
-
-    const hudHint = document.createElement("span");
-    hudHint.className = "katamari-hud-hint";
-    hudHint.textContent = "mouse / WASD";
-
-    const resetBtn = document.createElement("button");
+    const resetBtn = makeEl("button", "katamari-reset-btn", "Reset (Esc)");
     resetBtn.type = "button";
-    resetBtn.className = "katamari-reset-btn";
-    resetBtn.textContent = "Reset (Esc)";
     resetBtn.addEventListener("click", stop);
 
-    hud.append(
-      hudStatusEl,
-      makeSep(),
-      hudSizeEl,
-      makeSep(),
-      hudCountEl,
-      hudHint,
-      resetBtn
-    );
+    hudStats.append(hudStatusEl, makeSep(), hudSizeEl, makeSep(), hudCountEl);
+    hud.append(hudStats, hudHint, resetBtn);
 
-    const targets = collectTargets(layer, hud, pupToggle);
+    const targets = collectTargets(shell);
     const hiddenOriginals = [];
     if (pupToggle) {
       pupToggle.classList.add("katamari-eaten");
       hiddenOriginals.push(pupToggle);
     }
 
+    const controller = new AbortController();
+    const observer = new ResizeObserver(refreshGeometry);
+    shell.inert = true;
+    document.documentElement.classList.add("is-katamari-active");
     document.body.append(layer, hud);
 
     state = {
@@ -722,7 +706,8 @@
       ballEl,
       clumpEl,
       coreEl,
-      hudStatusEl,
+      shell,
+      focused,
       hudSizeEl,
       hudCountEl,
       targets,
@@ -735,8 +720,8 @@
       vy: 0,
       radius: startRadius,
       angle: 0,
-      docWidth: document.documentElement.scrollWidth,
-      docHeight: document.documentElement.scrollHeight,
+      docWidth: 0,
+      docHeight: 0,
       mode: "pointer",
       pointerActive: false,
       pointerClientX: rect.left + rect.width / 2,
@@ -744,88 +729,53 @@
       keys: new Set(),
       lastTime: performance.now(),
       rafId: 0,
-      listeners: [],
+      controller,
+      observer,
     };
 
-    updateLayerSize(layer);
+    refreshGeometry();
     updateHud();
     renderBall();
+    observer.observe(shell);
+    resetBtn.focus({ preventScroll: true });
+    const { signal } = controller;
 
-    const addListener = (target, type, fn, opts) => {
-      target.addEventListener(type, fn, opts);
-      state.listeners.push([target, type, fn, opts]);
-    };
-
-    const onPointerMove = (e) => {
-      if (!state) return;
-      const moveDist = Math.hypot(
-        e.clientX - state.pointerClientX,
-        e.clientY - state.pointerClientY
-      );
+    const setPointer = (e) => {
+      if (state.phase !== "playing" || hud.contains(e.target)) return;
+      if (e.pointerType === "touch" && !e.isPrimary) return;
+      const moveDist = Math.hypot(e.clientX - state.pointerClientX, e.clientY - state.pointerClientY);
+      if (state.mode === "keyboard" && e.type === "pointermove" && moveDist <= 8) return;
       state.pointerClientX = e.clientX;
       state.pointerClientY = e.clientY;
       state.pointerActive = true;
-      if (state.mode === "keyboard" && moveDist > 8) {
-        state.mode = "pointer";
-      }
-    };
-
-    const onTouch = (e) => {
-      if (!state || !e.touches || e.touches.length === 0) return;
-      if (state.hud.contains(e.target)) return;
-      const touch = e.touches[0];
-      state.pointerClientX = touch.clientX;
-      state.pointerClientY = touch.clientY;
-      state.pointerActive = true;
       state.mode = "pointer";
+      wake();
     };
 
     const onKeyDown = (e) => {
-      if (!state) return;
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === "Escape") {
+        e.preventDefault();
         stop();
         return;
       }
-      if (
-        e.code === "ArrowUp" ||
-        e.code === "ArrowDown" ||
-        e.code === "ArrowLeft" ||
-        e.code === "ArrowRight"
-      ) {
-        e.preventDefault();
-        state.keys.add(e.code);
-        state.mode = "keyboard";
-        return;
-      }
-      if (
-        e.code === "KeyW" ||
-        e.code === "KeyA" ||
-        e.code === "KeyS" ||
-        e.code === "KeyD"
-      ) {
-        state.keys.add(e.code);
-        state.mode = "keyboard";
-      }
+      if (state.phase !== "playing" || !MOVEMENT_KEYS.has(e.code)) return;
+      e.preventDefault();
+      state.keys.add(e.code);
+      state.mode = "keyboard";
+      wake();
     };
 
-    const onKeyUp = (e) => {
-      if (!state) return;
-      state.keys.delete(e.code);
-    };
-
-    const onResize = () => {
-      if (!state) return;
-      updateLayerSize(state.layer);
-    };
-
-    addListener(window, "pointermove", onPointerMove, { passive: true });
-    addListener(window, "touchstart", onTouch, { passive: true });
-    addListener(window, "touchmove", onTouch, { passive: true });
-    addListener(window, "keydown", onKeyDown);
-    addListener(window, "keyup", onKeyUp);
-    addListener(window, "resize", onResize, { passive: true });
-
-    state.rafId = window.requestAnimationFrame(step);
+    window.addEventListener("pointerdown", setPointer, { signal, passive: true });
+    window.addEventListener("pointermove", setPointer, { signal, passive: true });
+    window.addEventListener("keydown", onKeyDown, { signal });
+    window.addEventListener("keyup", (e) => state.keys.delete(e.code), { signal });
+    window.addEventListener("blur", () => state.keys.clear(), { signal });
+    window.addEventListener("resize", refreshGeometry, { signal, passive: true });
+    window.addEventListener("scroll", wake, { signal, passive: true });
+    document.fonts.ready.then(() => {
+      if (!signal.aborted) refreshGeometry();
+    });
   }
 
   function stop() {
@@ -841,27 +791,24 @@
       window.clearTimeout(active.finaleTimer);
     }
 
-    for (const [target, type, fn, opts] of active.listeners) {
-      target.removeEventListener(type, fn, opts);
-    }
+    active.controller.abort();
+    active.observer.disconnect();
+    document.documentElement.classList.remove("is-katamari-active");
 
     for (const el of active.hiddenOriginals) {
       el.classList.remove("katamari-eaten");
     }
 
-    if (active.finaleEl && active.finaleEl.parentNode) {
-      active.finaleEl.parentNode.removeChild(active.finaleEl);
-    }
-    if (active.layer.parentNode) {
-      active.layer.parentNode.removeChild(active.layer);
-    }
-    if (active.hud.parentNode) {
-      active.hud.parentNode.removeChild(active.hud);
-    }
+    active.finaleEl?.remove();
+    active.layer.remove();
+    active.hud.remove();
+    active.shell.inert = false;
 
-    if (active.onStop) {
-      active.onStop();
-    }
+    const returnFocus = active.focused?.closest(".page-shell")
+      ? active.focused
+      : document.getElementById("pup-toggle");
+    returnFocus?.focus({ preventScroll: true });
+    active.onStop?.();
   }
 
   window.WomKatamari = { start, stop, isActive };
