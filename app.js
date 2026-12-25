@@ -1,14 +1,19 @@
 (() => {
   "use strict";
 
-  console.log("hi mom <3 — https://github.com/wom");
+  /* ------------------------------------------------------------------------ */
+  /* Config & Data                                                            */
+  /* ------------------------------------------------------------------------ */
 
   const GITHUB_USER = "wom";
+  const GITHUB_PROFILE_URL = `https://github.com/${GITHUB_USER}`;
   const GITHUB_REPOS_URL = `https://api.github.com/users/${GITHUB_USER}/repos?per_page=100&sort=updated`;
   const CACHE_KEY = "wom_gh_repos_v1";
   const CACHE_TTL_MS = 15 * 60 * 1000;
   const THEME_KEY = "wom-theme";
   const SVG_NS = "http://www.w3.org/2000/svg";
+  const LEO_SOCK_URL = "https://avatars.githubusercontent.com/u/63154?v=4";
+
   const CATEGORY_ORDER = ["Neovim", "Tools", "3D", "Other"];
   const CATEGORIES = {
     Neovim: { accent: "sky" },
@@ -17,7 +22,20 @@
     Other: { accent: "lavender" },
   };
 
-  // Curated catalog & fallback snapshot (keeps descriptions intact when GitHub description is null)
+  const PUPS = [
+    {
+      name: "Leo",
+      src: "assets/leo.jpg",
+      alt: "Leo, a Blenheim Cavalier King Charles Spaniel",
+    },
+    {
+      name: "Donut",
+      src: "assets/donut.jpg",
+      alt: "Donut, a Ruby Cavalier King Charles Spaniel",
+    },
+  ];
+
+  // Curated catalog & fallback snapshot (preserves descriptions when GitHub returns null)
   const CURATED_PROJECTS = {
     wombient: {
       name: "wombient",
@@ -25,12 +43,11 @@
       description:
         "Ambient structural shading for Neovim buffers — subtle per-block background tints and a soft left stripe powered by Tree-sitter and LSP folds.",
       language: "Lua",
-      stars: 14,
+      stars: 15,
       forks: 0,
       pushed_at: "2026-07-06T04:30:31Z",
       html_url: "https://github.com/wom/wombient",
       homepage: null,
-      accent: "sky",
       icon: "stripes",
       tags: ["neovim", "lua", "tree-sitter"],
       extraLinks: [],
@@ -46,7 +63,6 @@
       pushed_at: "2026-08-08T05:32:07Z",
       html_url: "https://github.com/wom/womwiki",
       homepage: null,
-      accent: "sky",
       icon: "wiki",
       tags: ["neovim", "wiki", "markdown"],
       extraLinks: [],
@@ -62,7 +78,6 @@
       pushed_at: "2026-11-24T01:11:48Z",
       html_url: "https://github.com/wom/StoryForge",
       homepage: null,
-      accent: "peach",
       icon: "book",
       tags: ["tui", "mcp", "bedtime stories"],
       extraLinks: [],
@@ -78,7 +93,6 @@
       pushed_at: "2026-11-08T16:58:53Z",
       html_url: "https://github.com/wom/womodels",
       homepage: null,
-      accent: "sage",
       icon: "cube",
       tags: ["openscad", "3d printing", "keyboards"],
       extraLinks: [
@@ -99,7 +113,6 @@
       pushed_at: "2026-01-20T23:01:35Z",
       html_url: "https://github.com/wom/parse_cbz",
       homepage: null,
-      accent: "peach",
       icon: "comic",
       tags: ["python", "cli", "manga"],
       extraLinks: [],
@@ -108,6 +121,20 @@
 
   let allProjects = [];
   let activeCategory = "All";
+  const scriptLoadCache = new Map();
+
+  let triggerHiMom = () => {
+    console.log("hi mom <3");
+  };
+  let pupController = {
+    set: () => {},
+    sock: () => {},
+    launchKatamari: () => {},
+  };
+
+  /* ------------------------------------------------------------------------ */
+  /* Helpers                                                                  */
+  /* ------------------------------------------------------------------------ */
 
   function isSafeHttpUrl(url) {
     if (typeof url !== "string" || !url.trim()) {
@@ -121,12 +148,66 @@
     }
   }
 
+  function createExternalLink(url, text, className) {
+    const link = document.createElement("a");
+    if (className) link.className = className;
+    link.href = isSafeHttpUrl(url) ? url : GITHUB_PROFILE_URL;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.textContent = text;
+    return link;
+  }
+
   function svgEl(tag, attrs = {}) {
     const el = document.createElementNS(SVG_NS, tag);
     for (const [k, v] of Object.entries(attrs)) {
       el.setAttribute(k, String(v));
     }
     return el;
+  }
+
+  function loadScriptOnce(src) {
+    if (scriptLoadCache.has(src)) {
+      return scriptLoadCache.get(src);
+    }
+    const promise = new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = src;
+      script.async = true;
+      script.onload = () => resolve();
+      script.onerror = () => {
+        scriptLoadCache.delete(src);
+        reject(new Error(`Failed to load ${src}`));
+      };
+      document.head.appendChild(script);
+    });
+    scriptLoadCache.set(src, promise);
+    return promise;
+  }
+
+  function isEditableTarget(el) {
+    if (!el) return false;
+    const tag = el.tagName ? el.tagName.toLowerCase() : "";
+    return (
+      tag === "input" ||
+      tag === "textarea" ||
+      tag === "select" ||
+      Boolean(el.isContentEditable)
+    );
+  }
+
+  function formatUpdatedDate(isoString) {
+    if (!isoString) return "";
+    const date = new Date(isoString);
+    if (Number.isNaN(date.getTime())) return "";
+    return date.toLocaleDateString("en-US", {
+      month: "short",
+      year: "numeric",
+    });
+  }
+
+  function categoryAccent(category) {
+    return (CATEGORIES[category] || CATEGORIES.Other).accent;
   }
 
   function createProjectIcon(iconKey) {
@@ -230,10 +311,15 @@
     return svg;
   }
 
+  /* ------------------------------------------------------------------------ */
+  /* Projects & GitHub Sync                                                   */
+  /* ------------------------------------------------------------------------ */
+
   function inferCategory(repo) {
-    const lang = typeof repo.language === "string" ? repo.language : "";
-    const langLower = lang.toLowerCase();
-    const nameLower = typeof repo.name === "string" ? repo.name.toLowerCase() : "";
+    const langLower =
+      typeof repo.language === "string" ? repo.language.toLowerCase() : "";
+    const nameLower =
+      typeof repo.name === "string" ? repo.name.toLowerCase() : "";
     const descLower =
       typeof repo.description === "string" ? repo.description.toLowerCase() : "";
     const topicsLower = Array.isArray(repo.topics)
@@ -241,16 +327,10 @@
       : "";
     const haystack = `${nameLower} ${descLower} ${topicsLower}`;
 
-    if (
-      langLower === "lua" ||
-      /\bneovim\b|\bnvim\b/.test(haystack)
-    ) {
+    if (langLower === "lua" || /\bneovim\b|\bnvim\b/.test(haystack)) {
       return "Neovim";
     }
-    if (
-      langLower === "openscad" ||
-      /\bopenscad\b|\b3d\b|\bstl\b/.test(haystack)
-    ) {
+    if (langLower === "openscad" || /\bopenscad\b|\b3d\b|\bstl\b/.test(haystack)) {
       return "3D";
     }
     if (
@@ -262,16 +342,6 @@
       return "Tools";
     }
     return "Other";
-  }
-
-  function formatUpdatedDate(isoString) {
-    if (!isoString) return "";
-    const date = new Date(isoString);
-    if (Number.isNaN(date.getTime())) return "";
-    return date.toLocaleDateString("en-US", {
-      month: "short",
-      year: "numeric",
-    });
   }
 
   function sortProjects(projects) {
@@ -287,14 +357,12 @@
   function buildFallbackProjects() {
     const items = Object.values(CURATED_PROJECTS).map((project) => {
       const category = project.category || "Other";
-      const accent = (CATEGORIES[category] || CATEGORIES.Other).accent;
-      return { ...project, category, accent };
+      return { ...project, category, accent: categoryAccent(category) };
     });
     return sortProjects(items);
   }
 
   function mergeApiRepos(apiRepos) {
-    const merged = [];
     const filtered = apiRepos.filter((repo) => {
       if (!repo || typeof repo.name !== "string") return false;
       if (repo.fork === true || repo.archived === true) return false;
@@ -302,7 +370,7 @@
       return true;
     });
 
-    for (const repo of filtered) {
+    const merged = filtered.map((repo) => {
       const key = repo.name.toLowerCase();
       const curated = CURATED_PROJECTS[key];
       const apiDesc =
@@ -322,9 +390,8 @@
             : [];
 
       const category = curated ? curated.category : inferCategory(repo);
-      const accent = (CATEGORIES[category] || CATEGORIES.Other).accent;
 
-      merged.push({
+      return {
         name: repo.name,
         category,
         description,
@@ -346,19 +413,19 @@
           ? repo.html_url
           : curated
             ? curated.html_url
-            : `https://github.com/${GITHUB_USER}/${encodeURIComponent(repo.name)}`,
+            : `${GITHUB_PROFILE_URL}/${encodeURIComponent(repo.name)}`,
         homepage: isSafeHttpUrl(repo.homepage)
           ? repo.homepage.trim()
           : curated && isSafeHttpUrl(curated.homepage)
             ? curated.homepage
             : null,
-        accent,
+        accent: categoryAccent(category),
         icon: curated ? curated.icon : "sparkle",
         tags,
         extraLinks:
           curated && Array.isArray(curated.extraLinks) ? curated.extraLinks : [],
-      });
-    }
+      };
+    });
 
     return merged.length > 0 ? sortProjects(merged) : buildFallbackProjects();
   }
@@ -391,8 +458,7 @@
       btn.className = "filter-pill";
 
       if (cat !== "All") {
-        const accent = (CATEGORIES[cat] || CATEGORIES.Other).accent;
-        btn.classList.add("has-accent", `filter-accent-${accent}`);
+        btn.classList.add("has-accent", `filter-accent-${categoryAccent(cat)}`);
         const dot = document.createElement("span");
         dot.className = "filter-dot";
         dot.setAttribute("aria-hidden", "true");
@@ -419,10 +485,9 @@
 
   function createProjectCard(project, index) {
     const card = document.createElement("article");
-    card.className = `project-card card-accent-${project.accent || "blue"}`;
+    card.className = `project-card card-accent-${project.accent || "lavender"}`;
     card.style.animationDelay = `${Math.min(index * 40, 240)}ms`;
 
-    // Header
     const header = document.createElement("div");
     header.className = "card-header";
 
@@ -435,14 +500,7 @@
 
     const title = document.createElement("h3");
     title.className = "card-title";
-    const titleLink = document.createElement("a");
-    titleLink.href = isSafeHttpUrl(project.html_url)
-      ? project.html_url
-      : "https://github.com/wom";
-    titleLink.target = "_blank";
-    titleLink.rel = "noopener noreferrer";
-    titleLink.textContent = project.name;
-    title.appendChild(titleLink);
+    title.appendChild(createExternalLink(project.html_url, project.name));
 
     titleWrap.append(iconBadge, title);
 
@@ -457,27 +515,23 @@
     counts.appendChild(starItem);
 
     if (project.forks > 0) {
+      const forkLabel = `${project.forks} ${project.forks === 1 ? "fork" : "forks"}`;
       const forkItem = document.createElement("span");
       forkItem.className = "count-item";
-      forkItem.title = `${project.forks} ${project.forks === 1 ? "fork" : "forks"}`;
-      forkItem.setAttribute(
-        "aria-label",
-        `${project.forks} ${project.forks === 1 ? "fork" : "forks"}`
-      );
+      forkItem.title = forkLabel;
+      forkItem.setAttribute("aria-label", forkLabel);
       forkItem.textContent = `⑂ ${project.forks}`;
       counts.appendChild(forkItem);
     }
 
     header.append(titleWrap, counts);
 
-    // Description
     const desc = document.createElement("p");
     desc.className = "card-description";
     desc.textContent = project.description;
 
     card.append(header, desc);
 
-    // Tags
     if (Array.isArray(project.tags) && project.tags.length > 0) {
       const tagsRow = document.createElement("div");
       tagsRow.className = "card-tags";
@@ -490,7 +544,6 @@
       card.appendChild(tagsRow);
     }
 
-    // Footer
     const footer = document.createElement("div");
     footer.className = "card-footer";
 
@@ -524,31 +577,15 @@
       extraCandidates.push({ label: "Site", url: project.homepage });
     }
     if (Array.isArray(project.extraLinks)) {
-      for (const item of project.extraLinks) {
-        extraCandidates.push(item);
-      }
+      extraCandidates.push(...project.extraLinks);
     }
 
     for (const item of extraCandidates) {
       if (!item || !isSafeHttpUrl(item.url)) continue;
-      const extraLink = document.createElement("a");
-      extraLink.className = "card-link";
-      extraLink.href = item.url;
-      extraLink.target = "_blank";
-      extraLink.rel = "noopener noreferrer";
-      extraLink.textContent = `${item.label} ↗`;
-      links.appendChild(extraLink);
+      links.appendChild(createExternalLink(item.url, `${item.label} ↗`, "card-link"));
     }
 
-    const ghLink = document.createElement("a");
-    ghLink.className = "card-link";
-    ghLink.href = isSafeHttpUrl(project.html_url)
-      ? project.html_url
-      : "https://github.com/wom";
-    ghLink.target = "_blank";
-    ghLink.rel = "noopener noreferrer";
-    ghLink.textContent = "GitHub ↗";
-    links.appendChild(ghLink);
+    links.appendChild(createExternalLink(project.html_url, "GitHub ↗", "card-link"));
 
     footer.append(meta, links);
     card.appendChild(footer);
@@ -590,6 +627,14 @@
       : "Showing curated fallback snapshot";
   }
 
+  function applyProjects(projects, isLive) {
+    allProjects = projects;
+    renderHeroStats(allProjects);
+    renderFilters(allProjects);
+    renderProjects(allProjects);
+    setSyncBadge(isLive, isLive ? "live" : "snapshot");
+  }
+
   function readCachedRepos() {
     try {
       const raw = sessionStorage.getItem(CACHE_KEY);
@@ -617,11 +662,7 @@
   async function syncWithGitHub() {
     const cached = readCachedRepos();
     if (cached) {
-      allProjects = mergeApiRepos(cached);
-      renderHeroStats(allProjects);
-      renderFilters(allProjects);
-      renderProjects(allProjects);
-      setSyncBadge(true, "live");
+      applyProjects(mergeApiRepos(cached), true);
       return;
     }
 
@@ -633,15 +674,15 @@
       const data = await res.json();
       if (!Array.isArray(data)) throw new Error("Unexpected API payload");
       writeCachedRepos(data);
-      allProjects = mergeApiRepos(data);
-      renderHeroStats(allProjects);
-      renderFilters(allProjects);
-      renderProjects(allProjects);
-      setSyncBadge(true, "live");
+      applyProjects(mergeApiRepos(data), true);
     } catch {
       setSyncBadge(false, "snapshot");
     }
   }
+
+  /* ------------------------------------------------------------------------ */
+  /* Theme                                                                    */
+  /* ------------------------------------------------------------------------ */
 
   function applyTheme(theme) {
     const normalized = theme === "dark" ? "dark" : "light";
@@ -668,6 +709,26 @@
     }
   }
 
+  function setTheme(mode) {
+    const current =
+      document.documentElement.getAttribute("data-theme") === "dark"
+        ? "dark"
+        : "light";
+    const next =
+      mode === "dark" || mode === "light"
+        ? mode
+        : current === "dark"
+          ? "light"
+          : "dark";
+    applyTheme(next);
+    try {
+      localStorage.setItem(THEME_KEY, next);
+    } catch {
+      // Ignore storage errors
+    }
+    return next;
+  }
+
   function initThemeToggle() {
     const current =
       document.documentElement.getAttribute("data-theme") === "dark"
@@ -677,20 +738,12 @@
 
     const toggle = document.getElementById("theme-toggle");
     if (!toggle) return;
-
-    toggle.addEventListener("click", () => {
-      const next =
-        document.documentElement.getAttribute("data-theme") === "dark"
-          ? "light"
-          : "dark";
-      applyTheme(next);
-      try {
-        localStorage.setItem(THEME_KEY, next);
-      } catch {
-        // Ignore storage errors
-      }
-    });
+    toggle.addEventListener("click", () => setTheme());
   }
+
+  /* ------------------------------------------------------------------------ */
+  /* Easter Eggs & Toybox                                                     */
+  /* ------------------------------------------------------------------------ */
 
   function initHandleEasterEgg() {
     const btn = document.getElementById("handle-egg");
@@ -705,31 +758,28 @@
       btn.classList.remove("is-egg");
     };
 
-    btn.addEventListener("click", () => {
+    const show = () => {
       clearTimeout(resetTimer);
-      if (showingEgg) {
-        reset();
-        return;
-      }
       showingEgg = true;
       btn.textContent = "hi mom <3";
       btn.classList.add("is-egg");
       resetTimer = setTimeout(reset, 2000);
+    };
+
+    triggerHiMom = () => {
+      console.log("hi mom <3");
+      show();
+    };
+
+    btn.addEventListener("click", () => {
+      if (showingEgg) {
+        clearTimeout(resetTimer);
+        reset();
+        return;
+      }
+      show();
     });
   }
-
-  const PUPS = [
-    {
-      name: "Leo",
-      src: "assets/leo.jpg",
-      alt: "Leo, a Blenheim Cavalier King Charles Spaniel",
-    },
-    {
-      name: "Donut",
-      src: "assets/donut.jpg",
-      alt: "Donut, a Ruby Cavalier King Charles Spaniel",
-    },
-  ];
 
   function initPupToggle() {
     const toggle = document.getElementById("pup-toggle");
@@ -740,9 +790,111 @@
 
     const KATAMARI_CLICKS = 10;
     let activePupIndex = 0;
+    let inSockMode = false;
     let clickCount = 0;
     let resetTimer = null;
     let rumbleTimer = null;
+
+    function renderPup(index, captionText) {
+      activePupIndex = index;
+      const current = PUPS[activePupIndex];
+      const other = PUPS[(activePupIndex + 1) % PUPS.length];
+
+      mainImg.onerror = null;
+      inSockMode = false;
+      mainImg.src = current.src;
+      mainImg.alt = current.alt;
+      secondaryImg.src = other.src;
+      caption.textContent = captionText || current.name;
+      toggle.setAttribute(
+        "aria-label",
+        `Showing ${current.name}. Click to switch to ${other.name}.`
+      );
+    }
+
+    function activateSockMode() {
+      clearTimeout(resetTimer);
+      activePupIndex = 0;
+      inSockMode = true;
+      secondaryImg.src = PUPS[1].src;
+      mainImg.alt = "Leo with a sock in his mouth";
+      caption.textContent = "Leo · sock acquired";
+      toggle.setAttribute(
+        "aria-label",
+        "Showing Leo with a sock. Click to switch to Donut."
+      );
+
+      mainImg.onerror = () => {
+        mainImg.onerror = null;
+        inSockMode = false;
+        mainImg.src = PUPS[0].src;
+        mainImg.alt = PUPS[0].alt;
+        caption.textContent = "Leo · sock (offline)";
+      };
+      mainImg.src = LEO_SOCK_URL;
+    }
+
+    function launchKatamari(forcedIndex) {
+      if (window.WomVim && window.WomVim.isQuit()) {
+        window.WomVim.reopenPage();
+      }
+      if (typeof forcedIndex === "number") {
+        renderPup(forcedIndex);
+      }
+      clearTimeout(resetTimer);
+      clickCount = 0;
+      const current = PUPS[activePupIndex];
+      const otherIndex = (activePupIndex + 1) % PUPS.length;
+      const otherPup = PUPS[otherIndex];
+      const pupInfo = inSockMode
+        ? {
+            name: current.name,
+            src: mainImg.currentSrc || mainImg.src,
+            alt: mainImg.alt,
+          }
+        : current;
+      caption.textContent = current.name;
+
+      loadScriptOnce("katamari.js")
+        .then(() => {
+          if (window.WomKatamari && !window.WomKatamari.isActive()) {
+            window.WomKatamari.start({
+              pup: pupInfo,
+              otherPup,
+              originEl: mainImg,
+              onRollAgain: () => launchKatamari(otherIndex),
+              onStop: () => {
+                clickCount = 0;
+                caption.textContent = inSockMode
+                  ? "Leo · sock acquired"
+                  : PUPS[activePupIndex].name;
+              },
+            });
+          }
+        })
+        .catch(() => {
+          // Ignore load error quietly
+        });
+    }
+
+    pupController = {
+      set: (name) => {
+        const lower = String(name || "").toLowerCase();
+        if (lower === "leo") {
+          renderPup(0);
+        } else if (lower === "donut") {
+          renderPup(1);
+        } else {
+          renderPup((activePupIndex + 1) % PUPS.length);
+        }
+      },
+      sock: activateSockMode,
+      launchKatamari,
+    };
+
+    toggle.addEventListener("dragstart", (e) => {
+      e.preventDefault();
+    });
 
     toggle.addEventListener("click", () => {
       if (window.WomKatamari && window.WomKatamari.isActive()) return;
@@ -750,67 +902,169 @@
       clearTimeout(resetTimer);
       clickCount += 1;
 
-      if (clickCount >= KATAMARI_CLICKS && window.WomKatamari) {
-        clickCount = 0;
-        const current = PUPS[activePupIndex];
-        caption.textContent = current.name;
-        window.WomKatamari.start({
-          pup: current,
-          originEl: mainImg,
-          onStop: () => {
-            clickCount = 0;
-            caption.textContent = PUPS[activePupIndex].name;
-          },
-        });
+      if (clickCount >= KATAMARI_CLICKS) {
+        launchKatamari();
         return;
       }
 
-      activePupIndex = (activePupIndex + 1) % PUPS.length;
-      const current = PUPS[activePupIndex];
-      const other = PUPS[(activePupIndex + 1) % PUPS.length];
+      const nextIndex = inSockMode ? 1 : (activePupIndex + 1) % PUPS.length;
+      const nextPup = PUPS[nextIndex];
+      let nextCaption = nextPup.name;
 
-      mainImg.src = current.src;
-      mainImg.alt = current.alt;
-      secondaryImg.src = other.src;
-      toggle.setAttribute(
-        "aria-label",
-        `Showing ${current.name}. Click to switch to ${other.name}.`
-      );
+      if (clickCount === 7) {
+        loadScriptOnce("katamari.js").catch(() => {});
+      }
 
       if (clickCount >= 7) {
-        caption.textContent =
-          clickCount === 9 ? `${current.name} · hold on` : `${current.name} · ...`;
+        nextCaption =
+          clickCount === 9 ? `${nextPup.name} · hold on` : `${nextPup.name} · ...`;
         toggle.classList.remove("is-rumbling");
         void toggle.offsetWidth;
         toggle.classList.add("is-rumbling");
         clearTimeout(rumbleTimer);
         rumbleTimer = setTimeout(() => toggle.classList.remove("is-rumbling"), 260);
-      } else {
-        caption.textContent = current.name;
       }
+
+      renderPup(nextIndex, nextCaption);
 
       resetTimer = setTimeout(() => {
         clickCount = 0;
         if (!window.WomKatamari || !window.WomKatamari.isActive()) {
-          caption.textContent = PUPS[activePupIndex].name;
+          caption.textContent = inSockMode
+            ? "Leo · sock acquired"
+            : PUPS[activePupIndex].name;
         }
       }, 6000);
     });
   }
 
+  function initSecretKeys() {
+    let keyBuffer = "";
+    let keyBufferTimer = null;
+
+    const resetKeyBuffer = () => {
+      keyBuffer = "";
+      clearTimeout(keyBufferTimer);
+      keyBufferTimer = null;
+    };
+
+    document.addEventListener("keydown", (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (isEditableTarget(e.target)) return;
+      if (window.WomKatamari && window.WomKatamari.isActive()) return;
+      if (window.WomVim && window.WomVim.isCmdlineOpen()) return;
+
+      if (e.key === ":") {
+        e.preventDefault();
+        resetKeyBuffer();
+        loadScriptOnce("vimmode.js")
+          .then(() => {
+            if (window.WomVim) window.WomVim.openCmdline();
+          })
+          .catch(() => {});
+        return;
+      }
+
+      if (e.key === "Enter" && window.WomVim) {
+        resetKeyBuffer();
+        if (window.WomVim.openSelectedCard()) {
+          e.preventDefault();
+        }
+        return;
+      }
+
+      if (e.key === "Escape" && window.WomVim) {
+        resetKeyBuffer();
+        window.WomVim.clearCardSelection();
+        return;
+      }
+
+      if (e.key.length === 1) {
+        keyBuffer = (keyBuffer + e.key.toLowerCase()).slice(-4);
+        clearTimeout(keyBufferTimer);
+        keyBufferTimer = setTimeout(resetKeyBuffer, 2000);
+        if (keyBuffer === "sock") {
+          resetKeyBuffer();
+          pupController.sock();
+          return;
+        }
+      } else {
+        resetKeyBuffer();
+      }
+
+      if (e.key === "j" || e.key === "k") {
+        if (window.WomVim && window.WomVim.isQuit()) return;
+        const delta = e.key === "j" ? 1 : -1;
+        loadScriptOnce("vimmode.js")
+          .then(() => {
+            if (window.WomVim && !window.WomVim.isQuit()) {
+              window.WomVim.stepCard(delta);
+            }
+          })
+          .catch(() => {});
+      }
+    });
+  }
+
+  function initConsoleToybox() {
+    console.log(`hi mom <3 — ${GITHUB_PROFILE_URL}`);
+    console.log("psst: try wom.help() or press :");
+
+    window.wom = {
+      help() {
+        console.log(
+          [
+            "wom toybox:",
+            "  wom.roll()       — launch katamari (or click pup 10x)",
+            "  wom.wombient()   — toggle nested structural shading (:WombientToggle)",
+            "  wom.pup(name?)   — swap pup, or pass 'leo' / 'donut'",
+            "  wom.sock()       — acquire Leo's sock (or type 'sock' / :sock)",
+            "  wom.theme(mode?) — 'light' | 'dark' | toggle",
+            "  wom.hiMom()      — hi mom <3",
+            "keys: ':' cmdline, 'j'/'k' cards, Enter open, Esc clear",
+          ].join("\n")
+        );
+      },
+      roll() {
+        pupController.launchKatamari();
+      },
+      katamari() {
+        pupController.launchKatamari();
+      },
+      wombient() {
+        loadScriptOnce("vimmode.js")
+          .then(() => {
+            if (window.WomVim) window.WomVim.toggleWombient();
+          })
+          .catch(() => {});
+      },
+      pup(name) {
+        pupController.set(name);
+      },
+      sock() {
+        pupController.sock();
+      },
+      theme(mode) {
+        return setTheme(mode);
+      },
+      hiMom() {
+        triggerHiMom();
+      },
+    };
+  }
+
+  /* ------------------------------------------------------------------------ */
+  /* Bootstrap                                                                */
+  /* ------------------------------------------------------------------------ */
+
   function init() {
     initThemeToggle();
     initHandleEasterEgg();
     initPupToggle();
+    initSecretKeys();
+    initConsoleToybox();
 
-    // Instant first paint from curated snapshot
-    allProjects = buildFallbackProjects();
-    renderHeroStats(allProjects);
-    renderFilters(allProjects);
-    renderProjects(allProjects);
-    setSyncBadge(false, "snapshot");
-
-    // Refresh quietly from GitHub API
+    applyProjects(buildFallbackProjects(), false);
     syncWithGitHub();
   }
 

@@ -1,6 +1,10 @@
 (() => {
   "use strict";
 
+  /* ------------------------------------------------------------------------ */
+  /* Config                                                                   */
+  /* ------------------------------------------------------------------------ */
+
   const TARGET_SELECTORS = [
     ".tag-chip",
     ".count-item",
@@ -29,6 +33,16 @@
   const MAX_RADIUS = 165;
   const CARD_EAT_RADIUS = 68;
   const CORE_BASE_DIAMETER = 168;
+  const FINALE_RATIO = 0.94;
+  const FINALE_REMAINING_MAX = 2;
+  const SVG_NS = "http://www.w3.org/2000/svg";
+
+  const VERDICTS = [
+    (judge) => `Adequate. ${judge} expects larger next time.`,
+    () => "Not bad. A bit lumpy, perhaps, but it will shine.",
+    (judge) => `Passable work. ${judge} is mildly impressed.`,
+    (judge) => `A fine clump. ${judge} approves.`,
+  ];
 
   const COPY_PROPS = [
     "color",
@@ -63,6 +77,10 @@
   function isActive() {
     return state !== null;
   }
+
+  /* ------------------------------------------------------------------------ */
+  /* Targets                                                                  */
+  /* ------------------------------------------------------------------------ */
 
   function updateLayerSize(layer) {
     if (!layer) return;
@@ -120,7 +138,6 @@
       });
     }
 
-    // Link each card to its nested targets for fast completion checks
     for (const t of targets) {
       if (!t.isCard) continue;
       t.children = targets.filter(
@@ -130,6 +147,10 @@
 
     return targets;
   }
+
+  /* ------------------------------------------------------------------------ */
+  /* Cloning & Clump                                                          */
+  /* ------------------------------------------------------------------------ */
 
   function stripIds(root) {
     if (root.hasAttribute && root.hasAttribute("id")) {
@@ -141,12 +162,12 @@
     }
   }
 
-  function copyEssentialStyles(srcEl, destEl) {
+  function copyEssentialStyles(target, destEl) {
+    const srcEl = target.el;
     const cs = window.getComputedStyle(srcEl);
     for (const prop of COPY_PROPS) {
       destEl.style[prop] = cs[prop];
     }
-    // Preserve custom properties and layout widths so multi-line clones stay cleanly wrapped
     if (srcEl.classList.contains("project-card")) {
       const accent = cs.getPropertyValue("--card-accent").trim();
       const tint = cs.getPropertyValue("--card-tint").trim();
@@ -158,7 +179,7 @@
       srcEl.classList.contains("card-description") ||
       srcEl.classList.contains("hero-bio")
     ) {
-      destEl.style.width = `${Math.round(srcEl.getBoundingClientRect().width)}px`;
+      destEl.style.width = `${Math.round(target.w)}px`;
     }
   }
 
@@ -172,7 +193,7 @@
     for (const node of hiddenDescendants) {
       node.classList.remove("katamari-eaten");
     }
-    copyEssentialStyles(target.el, clone);
+    copyEssentialStyles(target, clone);
     clone.style.margin = "0";
     clone.style.pointerEvents = "none";
     clone.style.animation = "none";
@@ -183,7 +204,7 @@
     const scale = Math.min(1, 130 / maxDim);
 
     const localAngle = hitAngle - state.angle;
-    const attachRadius = state.radius * (0.72 + Math.random() * 0.2);
+    const attachRadius = state.radius * (0.65 + Math.random() * 0.28);
     const ox = Math.cos(localAngle) * attachRadius;
     const oy = Math.sin(localAngle) * attachRadius;
     const tilt = (Math.random() - 0.5) * 0.9 + localAngle * 0.25;
@@ -203,6 +224,18 @@
     }
   }
 
+  /* ------------------------------------------------------------------------ */
+  /* HUD & Rendering                                                          */
+  /* ------------------------------------------------------------------------ */
+
+  function makeSep() {
+    const sep = document.createElement("span");
+    sep.className = "katamari-hud-sep";
+    sep.setAttribute("aria-hidden", "true");
+    sep.textContent = "·";
+    return sep;
+  }
+
   function updateHud() {
     if (!state) return;
     const cm = ((state.radius * 2) / 10).toFixed(1);
@@ -212,6 +245,174 @@
       state.hudStatusEl.textContent = `All rolled up! · ${state.pup.name} is pleased`;
       state.hudStatusEl.classList.add("is-complete");
     }
+  }
+
+  function createStarSvg() {
+    const svg = document.createElementNS(SVG_NS, "svg");
+    svg.setAttribute("viewBox", "0 0 120 72");
+    svg.setAttribute("class", "katamari-star-svg");
+    svg.setAttribute("aria-hidden", "true");
+
+    const addPath = (d, cls) => {
+      const p = document.createElementNS(SVG_NS, "path");
+      p.setAttribute("d", d);
+      p.setAttribute("class", cls);
+      svg.appendChild(p);
+    };
+
+    // Main 4-point star
+    addPath(
+      "M60 6 L66 28 L88 34 L66 40 L60 62 L54 40 L32 34 L54 28 Z",
+      "star-main"
+    );
+    // Small twinkling accent stars
+    addPath(
+      "M22 18 L24 24 L30 26 L24 28 L22 34 L20 28 L14 26 L20 24 Z",
+      "star-spark star-spark-1"
+    );
+    addPath(
+      "M98 14 L100 20 L106 22 L100 24 L98 30 L96 24 L90 22 L96 20 Z",
+      "star-spark star-spark-2"
+    );
+    addPath(
+      "M92 48 L93.5 52.5 L98 54 L93.5 55.5 L92 60 L90.5 55.5 L86 54 L90.5 52.5 Z",
+      "star-spark star-spark-3"
+    );
+
+    return svg;
+  }
+
+  function showFinaleCard(finalCm, elapsedSec) {
+    if (!state || state.phase !== "finale") return;
+
+    const judge = state.otherPup;
+    const verdictFn = VERDICTS[Math.floor(Math.random() * VERDICTS.length)];
+    const verdict = verdictFn(judge.name);
+
+    const overlay = document.createElement("div");
+    overlay.id = "katamari-finale";
+    overlay.setAttribute("role", "dialog");
+    overlay.setAttribute("aria-modal", "true");
+    overlay.setAttribute("aria-labelledby", "katamari-verdict-title");
+
+    const starWrap = document.createElement("div");
+    starWrap.className = "katamari-star-wrap";
+    starWrap.appendChild(createStarSvg());
+
+    const starLabel = document.createElement("p");
+    starLabel.className = "katamari-star-label";
+    starLabel.textContent = "a new star in the sky";
+    starWrap.appendChild(starLabel);
+
+    const card = document.createElement("div");
+    card.className = "katamari-verdict-card";
+
+    const judgeImg = document.createElement("img");
+    judgeImg.className = "katamari-judge-img";
+    judgeImg.src = judge.src;
+    judgeImg.alt = judge.alt || judge.name;
+    judgeImg.width = 64;
+    judgeImg.height = 64;
+    judgeImg.draggable = false;
+
+    const title = document.createElement("h2");
+    title.id = "katamari-verdict-title";
+    title.className = "katamari-verdict-title";
+    title.textContent = `${judge.name}'s verdict`;
+
+    const verdictEl = document.createElement("p");
+    verdictEl.className = "katamari-verdict-text";
+    verdictEl.textContent = verdict;
+
+    const statsEl = document.createElement("p");
+    statsEl.className = "katamari-verdict-stats";
+    statsEl.textContent = `${finalCm} cm · ${state.totalTargets} items · ${elapsedSec}s`;
+
+    const actions = document.createElement("div");
+    actions.className = "katamari-verdict-actions";
+
+    const resetBtn = document.createElement("button");
+    resetBtn.type = "button";
+    resetBtn.className = "katamari-reset-btn";
+    resetBtn.textContent = "Reset (Esc)";
+    resetBtn.addEventListener("click", stop);
+    actions.appendChild(resetBtn);
+
+    if (state.onRollAgain) {
+      const againBtn = document.createElement("button");
+      againBtn.type = "button";
+      againBtn.className = "katamari-secondary-btn";
+      againBtn.textContent = `Roll as ${judge.name}`;
+      againBtn.addEventListener("click", () => {
+        const again = state.onRollAgain;
+        stop();
+        again();
+      });
+      actions.appendChild(againBtn);
+    }
+
+    const note = document.createElement("span");
+    note.className = "katamari-verdict-note";
+    note.textContent = "hi mom <3";
+
+    card.append(judgeImg, title, verdictEl, statsEl, actions, note);
+    overlay.append(starWrap, card);
+    document.body.appendChild(overlay);
+
+    state.finaleEl = overlay;
+    resetBtn.focus();
+  }
+
+  function triggerFinale() {
+    if (!state || state.phase !== "playing") return;
+    state.phase = "finale";
+
+    if (state.rafId) {
+      window.cancelAnimationFrame(state.rafId);
+      state.rafId = 0;
+    }
+
+    // Auto-scoop any final straggler elements
+    for (const target of state.targets) {
+      if (!target.eaten) {
+        target.eaten = true;
+        target.el.classList.add("katamari-eaten");
+        state.hiddenOriginals.push(target.el);
+      }
+    }
+    state.eatenCount = state.totalTargets;
+    updateHud();
+
+    const elapsedSec = ((performance.now() - state.startedAt) / 1000).toFixed(1);
+    const finalCm = ((state.radius * 2) / 10).toFixed(1);
+
+    state.hud.style.display = "none";
+
+    const reducedMotion =
+      window.matchMedia &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    // Launch ball up into the sky to become a star
+    const skyX = window.scrollX + window.innerWidth / 2;
+    const skyY = window.scrollY + Math.max(100, window.innerHeight * 0.22);
+    const spinAngle = state.angle + 12;
+    const coreScale = (state.radius * 2) / CORE_BASE_DIAMETER;
+
+    state.ballEl.classList.add("is-launching");
+    void state.ballEl.offsetWidth;
+    state.ballEl.style.transform = `translate3d(${skyX.toFixed(1)}px, ${skyY.toFixed(
+      1
+    )}px, 0) scale(0.06)`;
+    state.ballEl.style.opacity = "0";
+    state.clumpEl.style.transform = `rotate(${spinAngle.toFixed(3)}rad)`;
+    state.coreEl.style.transform = `translate(-50%, -50%) rotate(${spinAngle.toFixed(
+      3
+    )}rad) scale(${coreScale.toFixed(3)})`;
+
+    const delay = reducedMotion ? 0 : 720;
+    state.finaleTimer = window.setTimeout(() => {
+      showFinaleCard(finalCm, elapsedSec);
+    }, delay);
   }
 
   function renderBall() {
@@ -227,32 +428,33 @@
     )}rad) scale(${coreScale.toFixed(3)})`;
   }
 
+  /* ------------------------------------------------------------------------ */
+  /* Physics & Collisions                                                     */
+  /* ------------------------------------------------------------------------ */
+
   function checkCollisions() {
     if (!state) return;
-    const { x, y, radius } = state;
-    const hitRadius = radius * 0.92;
-    const hitRadiusSq = hitRadius * hitRadius;
+    const { x, y } = state;
     let ateAny = false;
 
     for (const target of state.targets) {
       if (target.eaten) continue;
 
+      const hitRadius = state.radius * 0.92;
       const closestX = Math.max(target.left, Math.min(x, target.right));
       const closestY = Math.max(target.top, Math.min(y, target.bottom));
       const dx = x - closestX;
       const dy = y - closestY;
-      if (dx * dx + dy * dy > hitRadiusSq) continue;
+      if (dx * dx + dy * dy > hitRadius * hitRadius) continue;
 
       const childrenRemaining = target.isCard
         ? target.children.some((c) => !c.eaten)
         : false;
       const edible = target.isCard
-        ? radius >= CARD_EAT_RADIUS || !childrenRemaining
-        : target.size <= radius * 2.55;
+        ? state.radius >= CARD_EAT_RADIUS || !childrenRemaining
+        : target.size <= state.radius * 2.55;
 
-      if (!edible) {
-        continue;
-      }
+      if (!edible) continue;
 
       const hitAngle = Math.atan2(target.cy - y, target.cx - x);
       target.eaten = true;
@@ -271,7 +473,7 @@
 
       state.radius = Math.min(
         MAX_RADIUS,
-        Math.sqrt(radius * radius + Math.max(85, target.area * 0.11))
+        Math.sqrt(state.radius * state.radius + Math.max(85, target.area * 0.11))
       );
       stickToClump(target, hitAngle);
       ateAny = true;
@@ -279,6 +481,16 @@
 
     if (ateAny) {
       updateHud();
+      const remaining = state.totalTargets - state.eatenCount;
+      if (
+        state.phase === "playing" &&
+        state.totalTargets > 0 &&
+        (remaining === 0 ||
+          (remaining <= FINALE_REMAINING_MAX &&
+            state.eatenCount / state.totalTargets >= FINALE_RATIO))
+      ) {
+        triggerFinale();
+      }
     }
   }
 
@@ -287,7 +499,6 @@
     const dt = Math.min(0.05, Math.max(0.001, (now - state.lastTime) / 1000));
     state.lastTime = now;
 
-    // Determine steering vector
     let dirX = 0;
     let dirY = 0;
     const maxSpeed = 300 + (state.radius - 42) * 0.45;
@@ -321,7 +532,6 @@
       }
     }
 
-    // Weighty rolling damping
     const damping = Math.exp(-4.8 * dt);
     state.vx *= damping;
     state.vy *= damping;
@@ -338,7 +548,6 @@
     state.x += state.vx * dt;
     state.y += state.vy * dt;
 
-    // Document bounds with soft bounce
     const minX = state.radius;
     const maxX = Math.max(minX, state.docWidth - state.radius);
     const minY = state.radius;
@@ -360,7 +569,6 @@
       state.vy = -Math.abs(state.vy) * 0.35;
     }
 
-    // Gently scroll viewport when rolling near top/bottom edges
     const viewY = state.y - window.scrollY;
     const edgeMargin = 80;
     if (viewY > window.innerHeight - edgeMargin && state.vy > 10) {
@@ -369,7 +577,6 @@
       window.scrollBy(0, Math.max(state.vy * dt * 0.9, -14));
     }
 
-    // Visible rotation proportional to travel distance
     const movedX = state.x - prevX;
     const movedY = state.y - prevY;
     const ds = Math.hypot(movedX, movedY);
@@ -391,6 +598,10 @@
     state.rafId = window.requestAnimationFrame(step);
   }
 
+  /* ------------------------------------------------------------------------ */
+  /* Lifecycle                                                                */
+  /* ------------------------------------------------------------------------ */
+
   function start(options = {}) {
     if (state) return;
 
@@ -399,6 +610,21 @@
       src: "assets/leo.jpg",
       alt: "Leo",
     };
+    const otherPup =
+      options.otherPup ||
+      (pup.name === "Leo"
+        ? {
+            name: "Donut",
+            src: "assets/donut.jpg",
+            alt: "Donut, a Ruby Cavalier King Charles Spaniel",
+          }
+        : {
+            name: "Leo",
+            src: "assets/leo.jpg",
+            alt: "Leo, a Blenheim Cavalier King Charles Spaniel",
+          });
+    const onRollAgain =
+      typeof options.onRollAgain === "function" ? options.onRollAgain : null;
     const originEl = options.originEl || document.getElementById("pup-main-img");
     const pupToggle = document.getElementById("pup-toggle");
     const onStop = typeof options.onStop === "function" ? options.onStop : null;
@@ -416,7 +642,6 @@
     const startY = rect.top + window.scrollY + rect.height / 2;
     const startRadius = Math.max(36, rect.width / 2);
 
-    // Build overlay layer
     const layer = document.createElement("div");
     layer.id = "katamari-layer";
     layer.setAttribute("aria-hidden", "true");
@@ -439,7 +664,6 @@
     ballEl.append(clumpEl, coreEl);
     layer.appendChild(ballEl);
 
-    // Build HUD pill
     const hud = document.createElement("div");
     hud.id = "katamari-hud";
     hud.setAttribute("role", "status");
@@ -449,18 +673,8 @@
     hudStatusEl.className = "katamari-hud-status";
     hudStatusEl.textContent = pup.name;
 
-    const hudSep1 = document.createElement("span");
-    hudSep1.className = "katamari-hud-sep";
-    hudSep1.setAttribute("aria-hidden", "true");
-    hudSep1.textContent = "·";
-
     const hudSizeEl = document.createElement("span");
     hudSizeEl.className = "katamari-hud-stat";
-
-    const hudSep2 = document.createElement("span");
-    hudSep2.className = "katamari-hud-sep";
-    hudSep2.setAttribute("aria-hidden", "true");
-    hudSep2.textContent = "·";
 
     const hudCountEl = document.createElement("span");
     hudCountEl.className = "katamari-hud-stat";
@@ -477,9 +691,9 @@
 
     hud.append(
       hudStatusEl,
-      hudSep1,
+      makeSep(),
       hudSizeEl,
-      hudSep2,
+      makeSep(),
       hudCountEl,
       hudHint,
       resetBtn
@@ -496,7 +710,13 @@
 
     state = {
       pup,
+      otherPup,
+      onRollAgain,
       onStop,
+      phase: "playing",
+      startedAt: performance.now(),
+      finaleEl: null,
+      finaleTimer: null,
       layer,
       hud,
       ballEl,
@@ -617,6 +837,10 @@
       window.cancelAnimationFrame(active.rafId);
     }
 
+    if (active.finaleTimer) {
+      window.clearTimeout(active.finaleTimer);
+    }
+
     for (const [target, type, fn, opts] of active.listeners) {
       target.removeEventListener(type, fn, opts);
     }
@@ -625,6 +849,9 @@
       el.classList.remove("katamari-eaten");
     }
 
+    if (active.finaleEl && active.finaleEl.parentNode) {
+      active.finaleEl.parentNode.removeChild(active.finaleEl);
+    }
     if (active.layer.parentNode) {
       active.layer.parentNode.removeChild(active.layer);
     }

@@ -5,6 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>wom — Chris</title>
+  <meta name="theme-color" content="#faf8f5" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#161922" media="(prefers-color-scheme: dark)" />
   <meta
     name="description"
     content="Chris (@wom) — Neovim plugins, 3D-printable keyboard models, CLI tools, and side projects."
@@ -47,7 +49,6 @@
     rel="stylesheet"
   />
   <link rel="stylesheet" href="styles.css" />
-  <script src="katamari.js" defer></script>
   <script src="app.js" defer></script>
 </head>
 <body>
@@ -93,6 +94,7 @@
                 alt="Leo, a Blenheim Cavalier King Charles Spaniel"
                 width="84"
                 height="84"
+                draggable="false"
               />
               <img
                 id="pup-secondary-img"
@@ -102,6 +104,7 @@
                 aria-hidden="true"
                 width="32"
                 height="32"
+                draggable="false"
               />
             </button>
             <span id="pup-caption" class="pup-caption mono" aria-live="polite">Leo</span>
@@ -123,7 +126,7 @@
                 <span aria-hidden="true">↗</span>
               </a>
               <p class="hero-stats mono" id="hero-stats" aria-live="polite">
-                5 public projects · 22 stars
+                5 public projects · 23 stars
               </p>
             </div>
           </div>
