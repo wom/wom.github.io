@@ -1,1 +1,169 @@
-hi mom <3
+<!DOCTYPE html>
+<!-- hi mom <3 -->
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>wom — Chris</title>
+  <meta
+    name="description"
+    content="Chris (@wom) — Neovim plugins, 3D-printable keyboard models, CLI tools, and side projects."
+  />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://wom.github.io/" />
+  <meta property="og:title" content="wom — Chris" />
+  <meta
+    property="og:description"
+    content="Neovim plugins, 3D-printable keyboard models, CLI tools, and side projects."
+  />
+  <link
+    rel="icon"
+    type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='2' y='2' width='60' height='60' rx='14' fill='%23faf8f5' stroke='%23e6e1d9' stroke-width='4'/%3E%3Crect x='2' y='2' width='8' height='60' rx='4' fill='%235e81ac'/%3E%3Ctext x='36' y='43' text-anchor='middle' font-family='ui-monospace,monospace' font-size='34' font-weight='700' fill='%231f1d1b'%3Ew%3C/text%3E%3C/svg%3E"
+  />
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem("wom-theme");
+        var prefersDark =
+          window.matchMedia &&
+          window.matchMedia("(prefers-color-scheme: dark)").matches;
+        var theme =
+          saved === "dark" || saved === "light"
+            ? saved
+            : prefersDark
+              ? "dark"
+              : "light";
+        document.documentElement.setAttribute("data-theme", theme);
+      } catch (e) {
+        // Ignore storage errors
+      }
+    })();
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="styles.css" />
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <div class="page-shell">
+    <header class="topbar">
+      <div class="brand-group">
+        <button
+          id="handle-egg"
+          class="brand-handle mono"
+          type="button"
+          aria-live="polite"
+        >@wom</button>
+        <span class="brand-sep" aria-hidden="true">·</span>
+        <span class="brand-location">Pittsburgh</span>
+      </div>
+      <button
+        id="theme-toggle"
+        class="theme-toggle"
+        type="button"
+        aria-label="Switch to dark theme"
+        aria-pressed="false"
+      >
+        <span class="theme-icon" aria-hidden="true"></span>
+        <span class="theme-label">Dark</span>
+      </button>
+    </header>
+
+    <main>
+      <section class="hero" aria-labelledby="hero-heading">
+        <div class="hero-inner">
+          <div class="hero-avatar-wrap">
+            <button
+              id="pup-toggle"
+              class="pup-toggle"
+              type="button"
+              aria-label="Showing Leo. Click to switch to Donut."
+              title="Click to swap between Leo and Donut"
+            >
+              <img
+                id="pup-main-img"
+                class="pup-main-img"
+                src="assets/leo.jpg"
+                alt="Leo, a Blenheim Cavalier King Charles Spaniel"
+                width="84"
+                height="84"
+              />
+              <img
+                id="pup-secondary-img"
+                class="pup-secondary-img"
+                src="assets/donut.jpg"
+                alt=""
+                aria-hidden="true"
+                width="32"
+                height="32"
+              />
+            </button>
+            <span id="pup-caption" class="pup-caption mono" aria-live="polite">Leo</span>
+          </div>
+
+          <div class="hero-copy">
+            <h1 id="hero-heading">Chris</h1>
+            <p class="hero-bio">
+              Neovim plugins, 3D-printable keyboard models, CLI tools, and side projects.
+            </p>
+            <div class="hero-actions">
+              <a
+                class="btn-primary"
+                href="https://github.com/wom"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <span>GitHub</span>
+                <span aria-hidden="true">↗</span>
+              </a>
+              <p class="hero-stats mono" id="hero-stats" aria-live="polite">
+                5 public projects · 22 stars
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="projects-section" aria-labelledby="projects-heading">
+        <div class="section-header">
+          <div class="section-title-group">
+            <h2 id="projects-heading">Projects</h2>
+            <span
+              id="sync-badge"
+              class="sync-badge mono"
+              title="Showing curated fallback snapshot"
+            >snapshot</span>
+          </div>
+          <div
+            id="filter-bar"
+            class="filter-bar"
+            role="group"
+            aria-label="Filter projects by category"
+          ></div>
+        </div>
+
+        <div id="projects-grid" class="projects-grid" aria-live="polite"></div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <p>
+        <a href="https://github.com/wom" target="_blank" rel="noopener noreferrer">Chris (@wom)</a>
+        <span aria-hidden="true">·</span>
+        <span>Pittsburgh</span>
+        <span aria-hidden="true">·</span>
+        <a
+          href="https://github.com/wom/wom.github.io"
+          target="_blank"
+          rel="noopener noreferrer"
+        >Source</a>
+      </p>
+    </footer>
+  </div>
+</body>
+</html>
